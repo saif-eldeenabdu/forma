@@ -4,6 +4,7 @@ import { useStore } from '../lib/store';
 import { MOTION_ORDER, sortMotions } from '../lib/motions';
 import type { MotionType, SuezCurrency } from '../lib/types';
 import { Field, PageHeader, Panel, fmtSecondsLabel } from '../components/ui';
+import { AsyncActionButton, HoldToConfirmButton, TerminalToggle, useActionFeedback } from '../components/interactions';
 import { motionLine } from '../components/Overlays';
 import FreezeBanner from '../components/FreezeBanner';
 import { TabHelpButton } from '../components/TabHelpButton';
@@ -29,6 +30,7 @@ function Confirm({ msg }: { msg: string }) {
 function MotionForm() {
   const { me, actions, bankrupt } = useStore();
   const { msg, flash } = useFlash();
+  const feedback = useActionFeedback();
   const [type, setType] = useState<MotionType>('Moderated Caucus');
   const [mins, setMins] = useState(10);
   const [speaker, setSpeaker] = useState(45);
@@ -40,16 +42,19 @@ function MotionForm() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!valid || !me || bankrupt) return;
-    actions.submitMotion({
-      delegation: me,
-      type,
-      totalSeconds: needsTotal ? mins * 60 : 0,
-      speakerSeconds: needsSpeaker ? speaker : 0,
-      topic: topic.trim(),
+    if (!valid || !me || bankrupt || feedback.isBusy) return;
+    const cleanTopic = topic.trim();
+    void feedback.trigger(() => {
+      actions.submitMotion({
+        delegation: me,
+        type,
+        totalSeconds: needsTotal ? mins * 60 : 0,
+        speakerSeconds: needsSpeaker ? speaker : 0,
+        topic: cleanTopic,
+      });
+      setTopic('');
+      flash('Motion submitted to the Chair');
     });
-    setTopic('');
-    flash('Motion submitted to the Chair');
   };
 
   return (
@@ -96,9 +101,16 @@ function MotionForm() {
         <Field label="Topic / purpose">
           <textarea className="field min-h-[84px] resize-y" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="e.g. Gold-Backed Settlement Mechanisms" required />
         </Field>
-        <button className="btn btn-gold w-full" type="submit" disabled={!valid || bankrupt}>
+        <AsyncActionButton
+          type="submit"
+          status={feedback.status}
+          disabled={(!valid && feedback.status === 'idle') || bankrupt}
+          loadingLabel="FILING MOTION…"
+          successLabel="✓ MOTION FILED"
+          className="btn btn-gold w-full"
+        >
           <Send size={13} /> {bankrupt ? 'SOVEREIGN DEFAULT (BANKRUPT) // Proposals locked' : 'Submit Motion'}
-        </button>
+        </AsyncActionButton>
         <Confirm msg={msg} />
       </form>
     </Panel>
@@ -147,6 +159,7 @@ function MotionLedger() {
 function GslAuctionDesk() {
   const { state, me, actions, reserves, bankrupt } = useStore();
   const { msg, flash } = useFlash();
+  const feedback = useActionFeedback();
   const cs = state.committeeState;
   const queue = cs.gslQueue;
   const myItem = me ? queue.find((item) => (typeof item === 'string' ? item : item.country) === me) : null;
@@ -160,9 +173,11 @@ function GslAuctionDesk() {
 
   const submitBid = (e: FormEvent) => {
     e.preventDefault();
-    if (!isValid || !me || bankrupt) return;
-    actions.placeGslBid(bidAmount, me);
-    flash(`Bid of $${bidAmount.toLocaleString()} submitted to Speaking Auction!`);
+    if (!isValid || !me || bankrupt || feedback.isBusy) return;
+    void feedback.trigger(() => {
+      actions.placeGslBid(bidAmount, me);
+      flash(`Bid of $${bidAmount.toLocaleString()} submitted to Speaking Auction!`);
+    });
   };
 
   return (
@@ -252,13 +267,16 @@ function GslAuctionDesk() {
               </div>
             </Field>
 
-            <button
-              className="btn btn-gold w-full"
+            <AsyncActionButton
               type="submit"
-              disabled={!isValid || bankrupt}
+              status={feedback.status}
+              disabled={(!isValid && feedback.status === 'idle') || bankrupt}
+              loadingLabel="LOGGING BID…"
+              successLabel="✓ BID PLACED"
+              className="btn btn-gold w-full"
             >
               <Send size={13} /> {myItem ? `Update GSL Bid ($${bidAmount.toLocaleString()})` : `Place Speaking Bid ($${bidAmount.toLocaleString()})`}
-            </button>
+            </AsyncActionButton>
           </>
         )}
         <Confirm msg={msg} />
@@ -270,16 +288,21 @@ function GslAuctionDesk() {
 function DirectiveForm() {
   const { me, actions, bankrupt } = useStore();
   const { msg, flash } = useFlash();
+  const feedback = useActionFeedback();
   const [subject, setSubject] = useState('');
   const [body, setBody] = useState('');
   const valid = !bankrupt && !!me && subject.trim().length > 0 && body.trim().length > 0;
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!valid || !me || bankrupt) return;
-    actions.submitDirective({ from: me, subject: subject.trim(), body: body.trim() });
-    setSubject('');
-    setBody('');
-    flash('Directive delivered to the Chair');
+    if (!valid || !me || bankrupt || feedback.isBusy) return;
+    const cleanSubj = subject.trim();
+    const cleanBody = body.trim();
+    void feedback.trigger(() => {
+      actions.submitDirective({ from: me, subject: cleanSubj, body: cleanBody });
+      setSubject('');
+      setBody('');
+      flash('Directive delivered to the Chair');
+    });
   };
   return (
     <Panel title={<span className="flex items-center gap-2"><EyeOff size={12} /> Covert Financial Directive</span>}>
@@ -306,9 +329,16 @@ function DirectiveForm() {
         <Field label="Directive">
           <textarea className="field min-h-[84px] resize-y" value={body} onChange={(e) => setBody(e.target.value)} required />
         </Field>
-        <button className="btn btn-gold w-full" type="submit" disabled={!valid || bankrupt}>
+        <AsyncActionButton
+          type="submit"
+          status={feedback.status}
+          disabled={(!valid && feedback.status === 'idle') || bankrupt}
+          loadingLabel="ENCRYPTING…"
+          successLabel="✓ DIRECTIVE SENT"
+          className="btn btn-gold w-full"
+        >
           <Send size={13} /> {bankrupt ? 'SOVEREIGN DEFAULT (BANKRUPT) // Directives locked' : 'Send to Chair'}
-        </button>
+        </AsyncActionButton>
         <Confirm msg={msg} />
       </form>
     </Panel>
@@ -330,29 +360,29 @@ function SuezDecree() {
           Exclusive to the Arab Republic of Egypt. Current billing currency:{' '}
           <span className="tabular text-ivory">{current === 'USD' ? 'USD' : 'BRICS PAY / LOCAL'}</span>
         </p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup" aria-label="Suez toll currency">
-          {(['USD', 'BRICS_PAY'] as SuezCurrency[]).map((c) => (
-            <button
-              key={c}
-              role="radio"
-              aria-checked={choice === c}
-              onClick={() => setChoice(c)}
-              className={`min-h-[44px] sm:min-h-0 border px-2 py-2 font-mono text-[11px] uppercase tracking-wider ${choice === c ? 'border-gold bg-gold/10 text-gold' : 'border-hairline text-sage'}`}
-            >
-              {c === 'USD' ? 'Bill in USD' : 'BRICS Pay / EGP'}
-            </button>
-          ))}
-        </div>
-        <button
-          className="btn btn-gold w-full"
+        <TerminalToggle
+          checked={choice === 'BRICS_PAY'}
+          onChange={(next) => setChoice(next ? 'BRICS_PAY' : 'USD')}
+          tone="gold"
+          offLabel="Bill in USD"
+          onLabel="BRICS Pay / EGP"
+          ariaLabel="Suez toll currency"
+          disabled={bankrupt}
+          className="w-full justify-between"
+        />
+        <HoldToConfirmButton
+          holdMs={650}
+          tone="gold"
+          hint="HOLD TO DECREE"
+          className="btn btn-gold w-full min-h-[44px]"
           disabled={noChange || pending || bankrupt}
-          onClick={() => {
+          onConfirm={() => {
             actions.submitSuezDirective(choice);
             flash('Sovereign toll directive sent to the Chair');
           }}
         >
           <Send size={13} /> {bankrupt ? 'SOVEREIGN DEFAULT (BANKRUPT) // Decrees locked' : pending ? 'Directive awaiting Chair' : 'Submit sovereign toll directive to Chair'}
-        </button>
+        </HoldToConfirmButton>
         <Confirm msg={msg} />
       </div>
     </Panel>

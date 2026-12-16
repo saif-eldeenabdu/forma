@@ -1,9 +1,11 @@
 import { memo, useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import { X, Sparkles } from 'lucide-react';
 import { COUNTRIES, type Country } from '../data/countries';
 import { useStore } from '../lib/store';
+import { TERMINAL_SPRING } from '../lib/motion';
 import { PageHeader } from '../components/ui';
+import { HydrationCrossfade, DossiersGridSkeleton } from '../components/Skeletons';
 import { TabHelpButton } from '../components/TabHelpButton';
 
 function Stat({ label, value }: { label: string; value: string }) {
@@ -177,7 +179,7 @@ const DossierCard = memo(function DossierCard({
 });
 
 export default function Dossiers() {
-  const { state, me } = useStore();
+  const { state, hydrated, me } = useStore();
   const [open, setOpen] = useState<Country | null>(null);
   const [tierFilter, setTierFilter] = useState<'ALL' | 'MEMBERS' | 'PARTNERS'>('ALL');
 
@@ -186,6 +188,12 @@ export default function Dossiers() {
     if (tierFilter === 'MEMBERS') return c.tier === 'FULL BRICS MEMBER';
     return c.tier === 'BRICS PARTNER';
   });
+
+  const filterOpts: { id: 'ALL' | 'MEMBERS' | 'PARTNERS'; label: string }[] = [
+    { id: 'ALL', label: 'All (22)' },
+    { id: 'MEMBERS', label: 'Full Members (11)' },
+    { id: 'PARTNERS', label: 'Partners (11)' },
+  ];
 
   return (
     <div>
@@ -197,51 +205,53 @@ export default function Dossiers() {
             </p>
             <TabHelpButton tabKey="dossiers" />
           </div>
-          <div className="flex flex-wrap items-center border border-hairline bg-charcoal p-0.5 text-[11px] font-mono">
-            <button
-              onClick={() => setTierFilter('ALL')}
-              className={`min-h-[44px] sm:min-h-0 px-3 py-1 uppercase tracking-wider transition-colors ${
-                tierFilter === 'ALL' ? 'bg-ivory text-obsidian font-bold' : 'text-sage hover:text-ivory'
-              }`}
-            >
-              All (22)
-            </button>
-            <button
-              onClick={() => setTierFilter('MEMBERS')}
-              className={`min-h-[44px] sm:min-h-0 px-3 py-1 uppercase tracking-wider transition-colors ${
-                tierFilter === 'MEMBERS' ? 'bg-gold text-obsidian font-bold' : 'text-sage hover:text-ivory'
-              }`}
-            >
-              Full Members (11)
-            </button>
-            <button
-              onClick={() => setTierFilter('PARTNERS')}
-              className={`min-h-[44px] sm:min-h-0 px-3 py-1 uppercase tracking-wider transition-colors ${
-                tierFilter === 'PARTNERS' ? 'bg-emerald text-obsidian font-bold' : 'text-sage hover:text-ivory'
-              }`}
-            >
-              Partners (11)
-            </button>
-          </div>
+          <LayoutGroup id="dossiers-tier-filter">
+            <div className="flex flex-wrap items-center border border-hairline bg-charcoal p-0.5 text-[11px] font-mono">
+              {filterOpts.map((opt) => {
+                const active = tierFilter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTierFilter(opt.id)}
+                    className={`relative min-h-[44px] sm:min-h-0 px-3 py-1 uppercase tracking-wider transition-colors ${
+                      active ? 'text-[#D4AF37] font-bold' : 'text-sage hover:text-ivory'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="dossiers-tier-pill"
+                        transition={TERMINAL_SPRING}
+                        className="pointer-events-none absolute inset-0 border border-[#D4AF37]/50 bg-[#D4AF37]/15"
+                      />
+                    )}
+                    <span className="relative z-10">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </LayoutGroup>
         </div>
       </PageHeader>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-        {filtered.map((c) => {
-          const sanctioned = !!state.committeeState.sanctions[c.name];
-          const isFull = c.tier === 'FULL BRICS MEMBER';
-          return (
-            <DossierCard
-              key={c.name}
-              c={c}
-              sanctioned={sanctioned}
-              isFull={isFull}
-              isMe={me === c.name}
-              onOpen={setOpen}
-            />
-          );
-        })}
-      </div>
+      <HydrationCrossfade hydrated={hydrated} skeleton={<DossiersGridSkeleton />}>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
+          {filtered.map((c) => {
+            const sanctioned = !!state.committeeState.sanctions[c.name];
+            const isFull = c.tier === 'FULL BRICS MEMBER';
+            return (
+              <DossierCard
+                key={c.name}
+                c={c}
+                sanctioned={sanctioned}
+                isFull={isFull}
+                isMe={me === c.name}
+                onOpen={setOpen}
+              />
+            );
+          })}
+        </div>
+      </HydrationCrossfade>
       <p className="mt-4 text-xs text-sage">Simulation framework — figures approximate and curated for committee use.</p>
       <AnimatePresence>{open && <Modal c={open} onClose={() => setOpen(null)} />}</AnimatePresence>
     </div>

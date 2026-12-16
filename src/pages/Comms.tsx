@@ -3,6 +3,8 @@ import { MessageSquare, Radio, Send, ShieldAlert, AlertTriangle } from 'lucide-r
 import { useStore } from '../lib/store';
 import { COUNTRIES, byName } from '../data/countries';
 import { PageHeader, Panel } from '../components/ui';
+import { HoldToConfirmButton } from '../components/interactions';
+import { HydrationCrossfade, CommsFeedSkeleton } from '../components/Skeletons';
 import FreezeBanner from '../components/FreezeBanner';
 import { TabHelpButton } from '../components/TabHelpButton';
 
@@ -15,7 +17,7 @@ const QUICK_PROMPTS = [
 ];
 
 export default function Comms() {
-  const { state, me, actions, bankrupt } = useStore();
+  const { state, hydrated, me, actions, bankrupt } = useStore();
   const [activeTarget, setActiveTarget] = useState<string>('GLOBAL');
   const [mobileView, setMobileView] = useState<'list' | 'chat'>('chat');
   const [inputText, setInputText] = useState('');
@@ -229,7 +231,8 @@ export default function Comms() {
             bodyClass="p-0 flex flex-col h-[520px] sm:h-[600px]"
           >
             {/* Messages Feed */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-3 bg-obsidian/40">
+            <div className="flex-1 overflow-y-auto p-4 bg-obsidian/40">
+              <HydrationCrossfade hydrated={hydrated} skeleton={<CommsFeedSkeleton />} className="h-full space-y-3">
               {messages.length === 0 ? (
                 <div className="grid h-full place-items-center text-center p-6 text-sage text-xs">
                   <div>
@@ -277,13 +280,15 @@ export default function Comms() {
 
                         {canLeak && (
                           <div className="mt-2 border-t border-hairline/60 pt-2 flex justify-end">
-                            <button
-                              type="button"
-                              onClick={() => actions.leakBackchannelMessage(m.id)}
-                              className="min-h-[44px] sm:min-h-0 border border-crimson/80 bg-crimson/15 px-2.5 py-1.5 text-[10px] uppercase font-bold text-crimson hover:bg-crimson hover:text-ivory transition-colors flex items-center gap-1.5"
+                            <HoldToConfirmButton
+                              holdMs={650}
+                              tone="crimson"
+                              hint="HOLD TO LEAK"
+                              onConfirm={() => actions.leakBackchannelMessage(m.id)}
+                              className="min-h-[44px] sm:min-h-0 border border-crimson/80 bg-crimson/15 px-2.5 py-1.5 text-[10px] uppercase font-bold text-crimson hover:bg-crimson/25 transition-colors flex items-center gap-1.5"
                             >
                               <span>[LEAK TO PRESS]</span>
-                            </button>
+                            </HoldToConfirmButton>
                           </div>
                         )}
                       </div>
@@ -291,6 +296,7 @@ export default function Comms() {
                   );
                 })
               )}
+              </HydrationCrossfade>
             </div>
 
             {/* Quick Dispatch Prompts */}

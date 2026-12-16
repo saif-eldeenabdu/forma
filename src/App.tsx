@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { MotionConfig } from 'framer-motion';
 import { StoreProvider } from './lib/store';
 import Layout from './components/Layout';
 import Dashboard from './pages/Dashboard';
@@ -18,29 +19,31 @@ const Fallback = () => <p className="label p-6">Loading module…</p>;
 
 export default function App() {
   return (
-    <StoreProvider>
-      <BrowserRouter>
-        <Suspense fallback={<Fallback />}>
-          <Routes>
-            <Route element={<Layout />}>
-              <Route index element={<Dashboard />} />
-              <Route path="floor" element={<Floor />} />
-              <Route path="exchange" element={<Exchange />} />
-              <Route path="trade" element={<Trade />} />
-              <Route path="comms" element={<Comms />} />
-              <Route path="gossip" element={<Gossip />} />
-              <Route path="gossip-box" element={<Gossip />} />
-              <Route path="dossiers" element={<Dossiers />} />
-              <Route path="dais" element={<Dais />} />
-              <Route path="briefing" element={<Briefing />} />
-              <Route path="guide" element={<Briefing />} />
-              <Route path="admin" element={<Admin />} />
-              <Route path="chair" element={<Admin />} />
-              <Route path="*" element={<Dashboard />} />
-            </Route>
-          </Routes>
-        </Suspense>
-      </BrowserRouter>
-    </StoreProvider>
+    <MotionConfig reducedMotion="user">
+      <StoreProvider>
+        <BrowserRouter>
+          <Suspense fallback={<Fallback />}>
+            <Routes>
+              <Route element={<Layout />}>
+                <Route index element={<Dashboard />} />
+                <Route path="floor" element={<Floor />} />
+                <Route path="exchange" element={<Exchange />} />
+                <Route path="trade" element={<Trade />} />
+                <Route path="comms" element={<Comms />} />
+                <Route path="gossip" element={<Gossip />} />
+                <Route path="gossip-box" element={<Gossip />} />
+                <Route path="dossiers" element={<Dossiers />} />
+                <Route path="dais" element={<Dais />} />
+                <Route path="briefing" element={<Briefing />} />
+                <Route path="guide" element={<Briefing />} />
+                <Route path="admin" element={<Admin />} />
+                <Route path="chair" element={<Admin />} />
+                <Route path="*" element={<Dashboard />} />
+              </Route>
+            </Routes>
+          </Suspense>
+        </BrowserRouter>
+      </StoreProvider>
+    </MotionConfig>
   );
 }

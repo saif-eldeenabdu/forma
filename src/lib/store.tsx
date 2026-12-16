@@ -130,6 +130,8 @@ export interface Actions {
 interface Ctx {
   state: RootState;
   ready: boolean;
+  /** True once the first Firebase RTDB onValue payload (or offline fallback) resolves. Never resets to false. */
+  hydrated: boolean;
   syncMode: SyncMode;
   syncNote: string;
   now: () => number;
@@ -155,6 +157,7 @@ const CHAIR_KEY = 'brics-net:chair';
 export function StoreProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<RootState>(() => normalize(null));
   const [ready, setReady] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
   const [backend, setBackend] = useState<Backend>(() => getSharedFirebaseBackend());
   const [syncNote, setSyncNote] = useState('');
   const [me, setMeState] = useState<string>(() => localStorage.getItem(AUTH_DELEGATION_KEY) || '');
@@ -181,10 +184,21 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     let unsubOffset: (() => void) | undefined;
     let cancelled = false;
 
-    // Immediately subscribe to current local backend so state is active on frame 0
-    unsub = backend.subscribe((raw) => {
+    const markHydrated = () => {
+      setHydrated((prev) => (prev ? prev : true));
+    };
+
+    // Offline / slow-network safety cap so skeletons never hang indefinitely
+    const safetyTimer = setTimeout(markHydrated, 1800);
+
+    // Immediately subscribe to current backend so local cache is active on frame 0
+    // while waiting for the first authoritative REMOTE onValue snapshot
+    unsub = backend.subscribe((raw, source) => {
       setState(normalize(raw));
       setReady(true);
+      if (source === 'REMOTE' || backend.mode === 'LOCAL') {
+        markHydrated();
+      }
     });
 
     (async () => {
@@ -194,17 +208,24 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       unsubOffset = b.onOffset((o) => {
         offsetRef.current = o;
       });
+      if (b.mode === 'LOCAL') {
+        markHydrated();
+      }
       if (b !== backend) {
         unsub?.();
-        unsub = b.subscribe((raw) => {
+        unsub = b.subscribe((raw, source) => {
           setState(normalize(raw));
           setReady(true);
+          if (source === 'REMOTE' || b.mode === 'LOCAL') {
+            markHydrated();
+          }
         });
         setBackend(b);
       }
     })();
     return () => {
       cancelled = true;
+      clearTimeout(safetyTimer);
       unsub?.();
       unsubOffset?.();
     };
@@ -1232,6 +1253,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const value: Ctx = {
     state,
     ready,
+    hydrated,
     syncMode: backend?.mode ?? 'LOCAL',
     syncNote,
     now,

@@ -1,10 +1,13 @@
 import { memo, useMemo, useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import { LayoutGroup, motion } from 'framer-motion';
 import { Area, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { getReserves, isBankrupt, useFiatFrozen, useStore } from '../lib/store';
 import { COUNTRIES, byCurrency } from '../data/countries';
 import { fmtClock } from '../lib/timer';
+import { TERMINAL_SPRING } from '../lib/motion';
 import { AnimatedNumber, Panel, Sparkline } from '../components/ui';
+import { HydrationCrossfade, MacroBarSkeleton, CurrencyMatrixSkeleton } from '../components/Skeletons';
 import { GslPanel, TimerPanel } from '../components/Timer';
 import FreezeBanner from '../components/FreezeBanner';
 import { TabHelpButton } from '../components/TabHelpButton';
@@ -16,7 +19,7 @@ const LINE_COLORS = [
 ];
 
 const MacroBar = memo(function MacroBar() {
-  const { state } = useStore();
+  const { state, hydrated } = useStore();
   const cs = state.committeeState;
   const delta = cs.usdDominanceIndex - BASELINE_USD;
   const msgs = Math.round(cs.bricsPayAdoption * 444.4);
@@ -24,73 +27,83 @@ const MacroBar = memo(function MacroBar() {
   const modeColor = cs.currentMode === 'NORMAL' ? 'text-emerald' : 'text-crimson';
 
   return (
-    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
-      <Panel title="Global USD Reserve Share">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <AnimatedNumber value={cs.usdDominanceIndex} suffix="%" className="text-4xl sm:text-5xl text-ivory" />
-          <span className={`tabular text-xs sm:text-sm ${delta < 0 ? 'text-emerald' : delta > 0 ? 'text-crimson' : 'text-sage'}`}>
-            {delta === 0 ? '— 0.0' : `${delta < 0 ? '▼' : '▲'} ${Math.abs(delta).toFixed(1)}`} pp vs baseline
-          </span>
-        </div>
-        <div className="mt-3 h-1.5 bg-charcoal">
-          <div className="h-full bg-gold transition-[width] duration-700" style={{ width: `${cs.usdDominanceIndex}%` }} />
-        </div>
-        <p className="mt-2 text-xs text-sage">Dollar share of global central-bank reserves. Falls as BRICS agreements pass.</p>
-      </Panel>
+    <HydrationCrossfade hydrated={hydrated} skeleton={<MacroBarSkeleton />}>
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
+        <Panel title="Global USD Reserve Share">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <AnimatedNumber value={cs.usdDominanceIndex} suffix="%" className="text-4xl sm:text-5xl text-ivory" />
+            <span className={`tabular text-xs sm:text-sm ${delta < 0 ? 'text-emerald' : delta > 0 ? 'text-crimson' : 'text-sage'}`}>
+              {delta === 0 ? '— 0.0' : `${delta < 0 ? '▼' : '▲'} ${Math.abs(delta).toFixed(1)}`} pp vs baseline
+            </span>
+          </div>
+          <div className="mt-3 h-1.5 overflow-hidden bg-charcoal">
+            <div
+              className="h-full w-full origin-left bg-gold transition-transform duration-500 will-change-transform"
+              style={{ transform: `scaleX(${Math.max(0, Math.min(1, cs.usdDominanceIndex / 100))})` }}
+            />
+          </div>
+          <p className="mt-2 text-xs text-sage">Dollar share of global central-bank reserves. Falls as BRICS agreements pass.</p>
+        </Panel>
 
-      <Panel title='"BRICS Unit" Viability Index'>
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <AnimatedNumber value={cs.bricsUnitConfidence} suffix="%" className="text-4xl sm:text-5xl text-ivory" />
-          <span className="label !text-gold">{cs.goldBackingRatio}% Gold / {100 - cs.goldBackingRatio}% Basket</span>
-        </div>
-        <div className="mt-3 flex h-1.5 bg-charcoal">
-          <div className="h-full bg-gold transition-[width] duration-700" style={{ width: `${cs.goldBackingRatio}%` }} />
-          <div className="h-full bg-emerald transition-[width] duration-700" style={{ width: `${100 - cs.goldBackingRatio}%` }} />
-        </div>
-        <p className="mt-2 text-xs text-sage">Hypothetical settlement unit: physical gold + basket of member currencies.</p>
-      </Panel>
+        <Panel title='"BRICS Unit" Viability Index'>
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <AnimatedNumber value={cs.bricsUnitConfidence} suffix="%" className="text-4xl sm:text-5xl text-ivory" />
+            <span className="label !text-gold">{cs.goldBackingRatio}% Gold / {100 - cs.goldBackingRatio}% Basket</span>
+          </div>
+          <div className="relative mt-3 h-1.5 overflow-hidden bg-emerald">
+            <div
+              className="absolute inset-0 origin-left bg-gold transition-transform duration-500 will-change-transform"
+              style={{ transform: `scaleX(${Math.max(0, Math.min(1, cs.goldBackingRatio / 100))})` }}
+            />
+          </div>
+          <p className="mt-2 text-xs text-sage">Hypothetical settlement unit: physical gold + basket of member currencies.</p>
+        </Panel>
 
-      <Panel title="BRICS Pay / DCMS Network Load">
-        <div className="flex flex-wrap items-end justify-between gap-2">
-          <AnimatedNumber value={cs.bricsPayAdoption} decimals={1} suffix="%" className="text-4xl sm:text-5xl text-ivory" />
-          <span className="tabular text-xs sm:text-sm text-emerald">{msgs.toLocaleString('en-US')} msg/s</span>
-        </div>
-        <div className="mt-3 h-1.5 bg-charcoal">
-          <div className="h-full bg-emerald transition-[width] duration-700" style={{ width: `${cs.bricsPayAdoption}%` }} />
-        </div>
-        <p className="mt-2 text-xs text-sage">Share of intra-BRICS trade bypassing Western SWIFT.</p>
-      </Panel>
+        <Panel title="BRICS Pay / DCMS Network Load">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <AnimatedNumber value={cs.bricsPayAdoption} decimals={1} suffix="%" className="text-4xl sm:text-5xl text-ivory" />
+            <span className="tabular text-xs sm:text-sm text-emerald">{msgs.toLocaleString('en-US')} msg/s</span>
+          </div>
+          <div className="mt-3 h-1.5 overflow-hidden bg-charcoal">
+            <div
+              className="h-full w-full origin-left bg-emerald transition-transform duration-500 will-change-transform"
+              style={{ transform: `scaleX(${Math.max(0, Math.min(1, cs.bricsPayAdoption / 100))})` }}
+            />
+          </div>
+          <p className="mt-2 text-xs text-sage">Share of intra-BRICS trade bypassing Western SWIFT.</p>
+        </Panel>
 
-      <Panel title="Suez Canal Maritime Toll System">
-        <div className="flex items-center gap-2">
-          <span className={`led ${cs.suezTollCurrency === 'BRICS_PAY' ? 'led-gold' : 'led-amber'}`} />
-          <span className={`tabular text-xs font-bold uppercase ${cs.suezTollCurrency === 'BRICS_PAY' ? 'text-gold' : 'text-ivory'}`}>
-            {cs.suezTollCurrency === 'BRICS_PAY' ? 'Billed in: BRICS Pay / Local only' : 'Billed in: USD [Default]'}
-          </span>
-        </div>
-        <p className="mt-3 font-serif text-xl leading-tight text-ivory">
-          {cs.suezTollCurrency === 'BRICS_PAY' ? 'De-dollarized maritime corridor' : 'Dollar-denominated transit'}
-        </p>
-        <p className="mt-2 text-xs text-sage">Egypt controls the toll currency for all Canal transit dues.</p>
-      </Panel>
+        <Panel title="Suez Canal Maritime Toll System">
+          <div className="flex items-center gap-2">
+            <span className={`led ${cs.suezTollCurrency === 'BRICS_PAY' ? 'led-gold' : 'led-amber'}`} />
+            <span className={`tabular text-xs font-bold uppercase ${cs.suezTollCurrency === 'BRICS_PAY' ? 'text-gold' : 'text-ivory'}`}>
+              {cs.suezTollCurrency === 'BRICS_PAY' ? 'Billed in: BRICS Pay / Local only' : 'Billed in: USD [Default]'}
+            </span>
+          </div>
+          <p className="mt-3 font-serif text-xl leading-tight text-ivory">
+            {cs.suezTollCurrency === 'BRICS_PAY' ? 'De-dollarized maritime corridor' : 'Dollar-denominated transit'}
+          </p>
+          <p className="mt-2 text-xs text-sage">Egypt controls the toll currency for all Canal transit dues.</p>
+        </Panel>
 
-      <Panel title="Committee Status">
-        <p className={`font-serif text-4xl leading-none ${modeColor}`}>{cs.currentMode.replace('_', ' ')}</p>
-        <dl className="mt-3 grid grid-cols-2 gap-y-1 text-xs">
-          <dt className="label">Sanctioned</dt>
-          <dd className={`tabular text-right ${sanctioned ? 'text-crimson' : 'text-ivory'}`}>{sanctioned}</dd>
-          <dt className="label">Motions pending</dt>
-          <dd className="tabular text-right text-ivory">{state.motions.filter((m) => m.status === 'PENDING').length}</dd>
-          <dt className="label">GSL queue</dt>
-          <dd className="tabular text-right text-ivory">{cs.gslQueue.length}</dd>
-        </dl>
-      </Panel>
-    </div>
+        <Panel title="Committee Status">
+          <p className={`font-serif text-4xl leading-none ${modeColor}`}>{cs.currentMode.replace('_', ' ')}</p>
+          <dl className="mt-3 grid grid-cols-2 gap-y-1 text-xs">
+            <dt className="label">Sanctioned</dt>
+            <dd className={`tabular text-right ${sanctioned ? 'text-crimson' : 'text-ivory'}`}>{sanctioned}</dd>
+            <dt className="label">Motions pending</dt>
+            <dd className="tabular text-right text-ivory">{state.motions.filter((m) => m.status === 'PENDING').length}</dd>
+            <dt className="label">GSL queue</dt>
+            <dd className="tabular text-right text-ivory">{cs.gslQueue.length}</dd>
+          </dl>
+        </Panel>
+      </div>
+    </HydrationCrossfade>
   );
 });
 
 const ExchangeMatrix = memo(function ExchangeMatrix({ selected, toggle }: { selected: string[]; toggle: (c: string) => void }) {
-  const { state } = useStore();
+  const { state, hydrated } = useStore();
   const frozen = useFiatFrozen();
   const cs = state.committeeState;
   const [tierFilter, setTierFilter] = useState<'MEMBERS' | 'ALL' | 'PARTNERS'>('MEMBERS');
@@ -103,37 +116,50 @@ const ExchangeMatrix = memo(function ExchangeMatrix({ selected, toggle }: { sele
     return country.tier === 'BRICS PARTNER';
   });
 
+  const filterOpts: { id: 'MEMBERS' | 'PARTNERS' | 'ALL'; label: string }[] = [
+    { id: 'MEMBERS', label: 'Full (11)' },
+    { id: 'PARTNERS', label: 'Partners (11)' },
+    { id: 'ALL', label: 'All (22)' },
+  ];
+
   return (
     <Panel
       title="Currency War Matrix // 1 USD ="
       right={
         <div className="flex items-center gap-2">
-          <div className="flex items-center border border-hairline bg-charcoal p-0.5 text-[10px] font-mono">
-            <button
-              onClick={() => setTierFilter('MEMBERS')}
-              className={`px-2 py-0.5 uppercase tracking-wider transition-colors ${tierFilter === 'MEMBERS' ? 'bg-gold text-obsidian font-bold' : 'text-sage hover:text-ivory'}`}
-            >
-              Full (11)
-            </button>
-            <button
-              onClick={() => setTierFilter('PARTNERS')}
-              className={`px-2 py-0.5 uppercase tracking-wider transition-colors ${tierFilter === 'PARTNERS' ? 'bg-emerald text-obsidian font-bold' : 'text-sage hover:text-ivory'}`}
-            >
-              Partners (11)
-            </button>
-            <button
-              onClick={() => setTierFilter('ALL')}
-              className={`px-2 py-0.5 uppercase tracking-wider transition-colors ${tierFilter === 'ALL' ? 'bg-ivory text-obsidian font-bold' : 'text-sage hover:text-ivory'}`}
-            >
-              All (22)
-            </button>
-          </div>
+          <LayoutGroup id="matrix-tier-filter">
+            <div className="flex items-center border border-hairline bg-charcoal p-0.5 text-[10px] font-mono">
+              {filterOpts.map((opt) => {
+                const active = tierFilter === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setTierFilter(opt.id)}
+                    className={`relative px-2 py-1 uppercase tracking-wider transition-colors ${
+                      active ? 'text-[#D4AF37] font-bold' : 'text-sage hover:text-ivory'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="matrix-tier-pill"
+                        transition={TERMINAL_SPRING}
+                        className="pointer-events-none absolute inset-0 border border-[#D4AF37]/50 bg-[#D4AF37]/15"
+                      />
+                    )}
+                    <span className="relative z-10">{opt.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </LayoutGroup>
           <span className="label">{frozen ? 'Feed suspended' : 'Live'}</span>
         </div>
       }
       bodyClass="p-0"
     >
-      <div className="w-full overflow-x-auto -mx-1 px-1">
+      <HydrationCrossfade hydrated={hydrated} skeleton={<CurrencyMatrixSkeleton />}>
+        <div className="w-full overflow-x-auto -mx-1 px-1">
         <table className="w-full min-w-[520px] text-left">
           <thead>
             <tr className="border-b border-hairline">
@@ -199,6 +225,7 @@ const ExchangeMatrix = memo(function ExchangeMatrix({ selected, toggle }: { sele
           </tbody>
         </table>
       </div>
+      </HydrationCrossfade>
       <p className="border-t border-hairline px-3 py-2 text-[11px] text-sage">
         Rate = local units per 1 USD. Green = local currency appreciating. DZD = 134.50. IDR, UZS, VND, UGX shown as ×1000; NGN as ×100.
       </p>
@@ -286,30 +313,42 @@ const Roster = memo(function Roster() {
     return c.tier === 'BRICS PARTNER';
   });
 
+  const rosterOpts: { id: 'ALL' | 'MEMBERS' | 'PARTNERS'; label: string }[] = [
+    { id: 'ALL', label: 'All (22)' },
+    { id: 'MEMBERS', label: 'Full (11)' },
+    { id: 'PARTNERS', label: 'Partners (11)' },
+  ];
+
   return (
     <Panel
       title={`Delegation Roster // ${filter === 'ALL' ? '22 Delegations' : filter === 'MEMBERS' ? '11 Full Members' : '11 Partners'}`}
       right={
-        <div className="flex items-center border border-hairline bg-charcoal p-0.5 text-[10px] font-mono">
-          <button
-            onClick={() => setFilter('ALL')}
-            className={`px-2 py-0.5 uppercase tracking-wider transition-colors ${filter === 'ALL' ? 'bg-ivory text-obsidian font-bold' : 'text-sage hover:text-ivory'}`}
-          >
-            All (22)
-          </button>
-          <button
-            onClick={() => setFilter('MEMBERS')}
-            className={`px-2 py-0.5 uppercase tracking-wider transition-colors ${filter === 'MEMBERS' ? 'bg-gold text-obsidian font-bold' : 'text-sage hover:text-ivory'}`}
-          >
-            Full (11)
-          </button>
-          <button
-            onClick={() => setFilter('PARTNERS')}
-            className={`px-2 py-0.5 uppercase tracking-wider transition-colors ${filter === 'PARTNERS' ? 'bg-emerald text-obsidian font-bold' : 'text-sage hover:text-ivory'}`}
-          >
-            Partners (11)
-          </button>
-        </div>
+        <LayoutGroup id="roster-tier-filter">
+          <div className="flex items-center border border-hairline bg-charcoal p-0.5 text-[10px] font-mono">
+            {rosterOpts.map((opt) => {
+              const active = filter === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setFilter(opt.id)}
+                  className={`relative px-2 py-1 uppercase tracking-wider transition-colors ${
+                    active ? 'text-[#D4AF37] font-bold' : 'text-sage hover:text-ivory'
+                  }`}
+                >
+                  {active && (
+                    <motion.span
+                      layoutId="roster-tier-pill"
+                      transition={TERMINAL_SPRING}
+                      className="pointer-events-none absolute inset-0 border border-[#D4AF37]/50 bg-[#D4AF37]/15"
+                    />
+                  )}
+                  <span className="relative z-10">{opt.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        </LayoutGroup>
       }
       bodyClass="p-0"
     >

@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react';
+import { LayoutGroup, motion } from 'framer-motion';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -18,11 +19,15 @@ import { useStore } from '../lib/store';
 import { DEFAULT_TICKERS, TICKER_SYMBOLS, calculatePortfolioValue, STARTING_CASH } from '../data/exchange';
 import type { TickerSymbol } from '../lib/types';
 import { byName } from '../data/countries';
+import { TERMINAL_SPRING } from '../lib/motion';
 import { PageHeader, Panel } from '../components/ui';
+import { AsyncActionButton, useActionFeedback } from '../components/interactions';
+import { HydrationCrossfade, ExchangeChartSkeleton, ExchangePortfolioSkeleton } from '../components/Skeletons';
 import { TabHelpButton } from '../components/TabHelpButton';
 
 export default function Exchange() {
-  const { state, actions, me, bankrupt } = useStore();
+  const { state, hydrated, actions, me, bankrupt } = useStore();
+  const orderFeedback = useActionFeedback();
   const { exchangeState } = state;
   const { marketStatus, tickers, portfolios } = exchangeState;
 
@@ -110,12 +115,14 @@ export default function Exchange() {
 
   const handleOrder = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canExecute || !me) return;
-    actions.executeExchangeOrder({
-      ticker: selectedTicker,
-      action: orderAction,
-      quantity,
-      country: me,
+    if (!canExecute || !me || orderFeedback.isBusy) return;
+    void orderFeedback.trigger(() => {
+      actions.executeExchangeOrder({
+        ticker: selectedTicker,
+        action: orderAction,
+        quantity,
+        country: me,
+      });
     });
   };
 
@@ -163,42 +170,53 @@ export default function Exchange() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
         {/* Left Panel: Chart & Asset Overview (7 Cols) */}
         <div className="space-y-4 lg:col-span-7">
-          {/* Asset Switcher Bar */}
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-px border border-hairline bg-hairline">
-            {TICKER_SYMBOLS.map((sym, idx) => {
-              const t = tickers[sym] ?? DEFAULT_TICKERS[sym];
-              const isSelected = selectedTicker === sym;
-              const isPos = t.change24h >= 0;
-              return (
-                <button
-                  key={sym}
-                  onClick={() => setSelectedTicker(sym)}
-                  className={`flex min-h-[48px] flex-col items-start p-2.5 transition-colors ${
-                    idx === TICKER_SYMBOLS.length - 1 ? 'col-span-2 sm:col-span-1' : ''
-                  } ${
-                    isSelected ? 'bg-gold/15 border-b-2 border-gold text-ivory' : 'bg-charcoal text-sage hover:bg-charcoal/80 hover:text-ivory'
-                  }`}
-                >
-                  <div className="flex w-full items-center justify-between">
-                    <span className="font-mono text-xs font-bold tracking-wider">{sym}</span>
-                    <span
-                      className={`font-mono text-[10px] ${
-                        isPos ? 'text-emerald' : 'text-crimson'
-                      }`}
-                    >
-                      {isPos ? '+' : ''}
-                      {t.change24h}%
-                    </span>
-                  </div>
-                  <div className="mt-1 font-mono text-sm font-semibold tabular text-ivory">
-                    ${t.currentPrice.toLocaleString()}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+          {/* Asset Switcher Bar with Shared Layout Pill Glide */}
+          <LayoutGroup id="exchange-asset-switcher">
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-px border border-hairline bg-hairline">
+              {TICKER_SYMBOLS.map((sym, idx) => {
+                const t = tickers[sym] ?? DEFAULT_TICKERS[sym];
+                const isSelected = selectedTicker === sym;
+                const isPos = t.change24h >= 0;
+                return (
+                  <button
+                    key={sym}
+                    type="button"
+                    onClick={() => setSelectedTicker(sym)}
+                    className={`relative flex min-h-[48px] flex-col items-start p-2.5 transition-colors bg-charcoal ${
+                      idx === TICKER_SYMBOLS.length - 1 ? 'col-span-2 sm:col-span-1' : ''
+                    } ${
+                      isSelected ? 'text-ivory' : 'text-sage hover:bg-charcoal/80 hover:text-ivory'
+                    }`}
+                  >
+                    {isSelected && (
+                      <motion.span
+                        layoutId="exchange-asset-pill"
+                        transition={TERMINAL_SPRING}
+                        className="pointer-events-none absolute inset-0 border border-[#D4AF37]/50 border-b-2 border-b-[#D4AF37] bg-[#D4AF37]/15"
+                      />
+                    )}
+                    <div className="relative z-10 flex w-full items-center justify-between">
+                      <span className={`font-mono text-xs font-bold tracking-wider ${isSelected ? 'text-[#D4AF37]' : ''}`}>{sym}</span>
+                      <span
+                        className={`font-mono text-[10px] ${
+                          isPos ? 'text-emerald' : 'text-crimson'
+                        }`}
+                      >
+                        {isPos ? '+' : ''}
+                        {t.change24h}%
+                      </span>
+                    </div>
+                    <div className="relative z-10 mt-1 font-mono text-sm font-semibold tabular text-ivory">
+                      ${t.currentPrice.toLocaleString()}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </LayoutGroup>
 
-          {/* Terminal Chart Panel */}
+          {/* Terminal Chart Panel with Initial RTDB Skeleton Handoff */}
+          <HydrationCrossfade hydrated={hydrated} skeleton={<ExchangeChartSkeleton />}>
           <div className="panel p-4 sm:p-5">
             <div className="mb-4 flex flex-wrap items-end justify-between gap-2 border-b border-hairline pb-3">
               <div>
@@ -308,12 +326,14 @@ export default function Exchange() {
               </div>
             </div>
           </div>
+          </HydrationCrossfade>
         </div>
 
         {/* Right Column: Portfolio Dashboard + Trading Desk (5 Cols) */}
         <div className="space-y-4 lg:col-span-5">
           {/* Portfolio Dashboard */}
           <Panel title="Delegation Sovereign Portfolio">
+            <HydrationCrossfade hydrated={hydrated} skeleton={<ExchangePortfolioSkeleton />}>
             {!me ? (
               <div className="border border-gold/40 bg-gold/5 p-4 text-center">
                 <ShieldAlert size={24} className="mx-auto mb-2 text-gold" />
@@ -425,47 +445,43 @@ export default function Exchange() {
                 </div>
               </div>
             )}
+            </HydrationCrossfade>
           </Panel>
 
           {/* Trading Desk */}
           <Panel title="Instant Trading Desk">
             <form onSubmit={handleOrder} className="space-y-4">
-              {/* Buy / Sell / Short Selector */}
-              <div className="grid grid-cols-3 gap-px border border-hairline bg-hairline">
-                <button
-                  type="button"
-                  onClick={() => setOrderAction('BUY')}
-                  className={`min-h-[44px] py-2 font-mono text-xs font-bold uppercase tracking-wider transition-colors ${
-                    orderAction === 'BUY'
-                      ? 'bg-emerald text-obsidian'
-                      : 'bg-charcoal text-sage hover:text-ivory'
-                  }`}
-                >
-                  [BUY] Long
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOrderAction('SELL')}
-                  className={`min-h-[44px] py-2 font-mono text-xs font-bold uppercase tracking-wider transition-colors ${
-                    orderAction === 'SELL'
-                      ? 'bg-gold text-obsidian'
-                      : 'bg-charcoal text-sage hover:text-ivory'
-                  }`}
-                >
-                  [SELL] Close
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOrderAction('SHORT')}
-                  className={`min-h-[44px] py-2 font-mono text-xs font-bold uppercase tracking-wider transition-colors ${
-                    orderAction === 'SHORT'
-                      ? 'bg-crimson text-ivory'
-                      : 'bg-charcoal text-sage hover:text-ivory'
-                  }`}
-                >
-                  [SHORT] Borrow
-                </button>
-              </div>
+              {/* Buy / Sell / Short Selector with Shared Layout Pill Glide */}
+              <LayoutGroup id="exchange-order-mode">
+                <div className="grid grid-cols-3 gap-px border border-hairline bg-hairline">
+                  {([
+                    { id: 'BUY', label: '[BUY] Long', pill: 'border-[#10B981]/60 bg-[#10B981]/20', text: 'text-[#10B981]' },
+                    { id: 'SELL', label: '[SELL] Close', pill: 'border-[#D4AF37]/60 bg-[#D4AF37]/20', text: 'text-[#D4AF37]' },
+                    { id: 'SHORT', label: '[SHORT] Borrow', pill: 'border-[#E11D48]/60 bg-[#E11D48]/20', text: 'text-[#E11D48]' },
+                  ] as const).map((mode) => {
+                    const active = orderAction === mode.id;
+                    return (
+                      <button
+                        key={mode.id}
+                        type="button"
+                        onClick={() => setOrderAction(mode.id)}
+                        className={`relative min-h-[44px] bg-charcoal py-2 font-mono text-xs font-bold uppercase tracking-wider transition-colors ${
+                          active ? mode.text : 'text-sage hover:text-ivory'
+                        }`}
+                      >
+                        {active && (
+                          <motion.span
+                            layoutId="exchange-order-mode-pill"
+                            transition={TERMINAL_SPRING}
+                            className={`pointer-events-none absolute inset-0 border ${mode.pill}`}
+                          />
+                        )}
+                        <span className="relative z-10">{mode.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </LayoutGroup>
 
               {/* Ticker & Price Info */}
               <div className="flex items-center justify-between border-b border-hairline pb-2 font-mono text-xs">
@@ -556,17 +572,20 @@ export default function Exchange() {
               )}
 
               {/* Submit Button */}
-              <button
+              <AsyncActionButton
                 type="submit"
-                disabled={!canExecute || bankrupt}
-                className={`w-full min-h-[44px] py-3 font-mono text-xs font-bold uppercase tracking-[0.14em] transition-opacity ${
+                status={orderFeedback.status}
+                disabled={(!canExecute && orderFeedback.status === 'idle') || bankrupt}
+                loadingLabel="CLEARING ORDER…"
+                successLabel="✓ ORDER EXECUTED"
+                className={`btn w-full min-h-[44px] py-3 font-mono text-xs font-bold uppercase tracking-[0.14em] ${
                   !canExecute || bankrupt
                     ? 'cursor-not-allowed bg-charcoal text-sage opacity-50'
                     : orderAction === 'BUY'
                     ? 'btn-emerald'
                     : orderAction === 'SELL'
                     ? 'btn-gold'
-                    : 'bg-crimson text-ivory hover:bg-crimson/90'
+                    : 'btn-crimson !bg-crimson !text-ivory hover:!bg-crimson/90'
                 }`}
               >
                 {bankrupt
@@ -576,7 +595,7 @@ export default function Exchange() {
                   : !me
                   ? 'CLAIM DELEGATION TO TRADE'
                   : `${orderAction} ${quantity} ${selectedTicker} // $${orderTotal.toLocaleString()}`}
-              </button>
+              </AsyncActionButton>
             </form>
           </Panel>
         </div>

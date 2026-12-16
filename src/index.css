@@ -203,12 +203,37 @@
   animation: blink 1s steps(2, end) infinite;
 }
 
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+.skeleton-block {
+  background-color: #161c19;
+  border: 1px solid #26302b;
+  animation: skeleton-pulse 2.2s ease-in-out infinite;
+  will-change: opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
   .ticker-track,
   .led,
   .glitch,
   .flash-border,
-  .blink {
+  .blink,
+  .skeleton-block {
     animation: none !important;
   }
 }

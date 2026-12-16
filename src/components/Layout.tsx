@@ -1,13 +1,15 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import {
   Activity,
   BookOpen,
+  ChevronDown,
   Gavel,
   Globe2,
   Landmark,
   Lock,
+  LogOut,
   Menu,
   MessageSquare,
   Repeat,
@@ -22,6 +24,8 @@ import {
 import { useNow, useStore } from '../lib/store';
 import { FULL_MEMBERS, PARTNERS } from '../data/countries';
 import { isMuted, setMuted } from '../lib/audio';
+import { POPOVER_TRANSITION, TERMINAL_SPRING } from '../lib/motion';
+import { AsyncActionButton, useActionFeedback } from './interactions';
 import { CrisisOverlay, MotionFlash, ActiveMotionBanner } from './Overlays';
 
 interface NavItem {
@@ -95,32 +99,41 @@ function PinModal({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate();
   const [pin, setPin] = useState('');
   const [err, setErr] = useState(false);
-  const submit = (e: FormEvent) => {
+  const feedback = useActionFeedback();
+
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (unlock(pin)) {
+    if (feedback.isBusy) return;
+    const ok = await feedback.trigger(() => unlock(pin));
+    if (ok) {
       setPin('');
-      onClose();
-      navigate('/admin');
+      setTimeout(() => {
+        onClose();
+        navigate('/admin');
+      }, 220);
     } else {
       setErr(true);
       setPin('');
     }
   };
+
   return (
     <motion.div
       className="fixed inset-0 z-[60] flex items-center justify-center bg-obsidian/90 p-4"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
+      transition={POPOVER_TRANSITION}
       onClick={onClose}
     >
       <motion.form
         onSubmit={submit}
         onClick={(e) => e.stopPropagation()}
-        initial={{ y: 12, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: 12, opacity: 0 }}
-        className="panel w-[94vw] max-w-lg max-h-[85vh] overflow-y-auto p-4 sm:p-6"
+        initial={{ opacity: 0, scale: 0.94 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.96 }}
+        transition={POPOVER_TRANSITION}
+        className="panel origin-top-right w-[94vw] max-w-lg max-h-[85vh] overflow-y-auto p-4 sm:p-6 will-change-transform"
       >
         <div className="mb-4 flex items-start justify-between">
           <div>
@@ -147,9 +160,16 @@ function PinModal({ onClose }: { onClose: () => void }) {
           aria-label="Chair PIN"
         />
         {err && <p className="mt-2 font-mono text-[11px] uppercase text-crimson">Access denied // invalid PIN</p>}
-        <button className="btn btn-gold mt-4 w-full min-h-[44px]" type="submit">
+        <AsyncActionButton
+          type="submit"
+          status={feedback.status}
+          loadingLabel="VERIFYING…"
+          successLabel="✓ UNLOCKED"
+          errorLabel="✕ INVALID PIN"
+          className="btn btn-gold mt-4 w-full min-h-[44px]"
+        >
           <Lock size={13} /> Authenticate
-        </button>
+        </AsyncActionButton>
       </motion.form>
     </motion.div>
   );
@@ -160,13 +180,17 @@ function DelegationAuthModal({ onClose }: { onClose: () => void }) {
   const [country, setCountry] = useState('Brazil');
   const [pin, setPin] = useState('');
   const [err, setErr] = useState(false);
+  const feedback = useActionFeedback();
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!country) return;
-    if (claimDelegation(country, pin)) {
+    if (!country || feedback.isBusy) return;
+    const ok = await feedback.trigger(() => claimDelegation(country, pin));
+    if (ok) {
       setPin('');
-      onClose();
+      setTimeout(() => {
+        onClose();
+      }, 220);
     } else {
       setErr(true);
       setPin('');
@@ -179,15 +203,17 @@ function DelegationAuthModal({ onClose }: { onClose: () => void }) {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
+      transition={POPOVER_TRANSITION}
       onClick={onClose}
     >
       <motion.form
         onSubmit={submit}
         onClick={(e) => e.stopPropagation()}
-        initial={{ y: 12, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: 12, opacity: 0 }}
-        className="panel w-[94vw] max-w-lg max-h-[85vh] overflow-y-auto p-4 sm:p-6"
+        initial={{ opacity: 0, scale: 0.94 }}
+        animate={{ opacity: 1, scale: 1 }}
+        exit={{ opacity: 0, scale: 0.96 }}
+        transition={POPOVER_TRANSITION}
+        className="panel origin-top-right w-[94vw] max-w-lg max-h-[85vh] overflow-y-auto p-4 sm:p-6 will-change-transform"
       >
         <div className="mb-4 flex items-start justify-between">
           <div>
@@ -236,9 +262,17 @@ function DelegationAuthModal({ onClose }: { onClose: () => void }) {
           aria-label="Delegation PIN"
         />
         {err && <p className="mt-2 font-mono text-[11px] uppercase text-crimson">Authentication failed // invalid PIN for {country}</p>}
-        <button className="btn btn-gold mt-4 w-full min-h-[44px]" type="submit" disabled={!pin.trim()}>
+        <AsyncActionButton
+          type="submit"
+          status={feedback.status}
+          disabled={!pin.trim() && feedback.status === 'idle'}
+          loadingLabel="VERIFYING…"
+          successLabel="✓ AUTHENTICATED"
+          errorLabel="✕ INVALID PIN"
+          className="btn btn-gold mt-4 w-full min-h-[44px]"
+        >
           <Lock size={13} /> Authenticate Delegation
-        </button>
+        </AsyncActionButton>
       </motion.form>
     </motion.div>
   );
@@ -262,7 +296,9 @@ export default function Layout() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [pinOpen, setPinOpen] = useState(false);
   const [claimOpen, setClaimOpen] = useState(false);
+  const [delegationMenuOpen, setDelegationMenuOpen] = useState(false);
   const [muted, setMutedState] = useState(isMuted());
+  const delegationMenuRef = useRef<HTMLDivElement>(null);
 
   const cs = state.committeeState;
   const incomingTrades = me ? state.trades.filter((t) => t.to === me && t.status === 'PENDING_COUNTERPARTY').length : 0;
@@ -271,9 +307,11 @@ export default function Layout() {
     : 0;
   const totalUnread = incomingTrades + unreadComms;
   const activeTabLabel = resolveActiveLabel(location.pathname);
+  const isAdminActive = location.pathname === '/admin' || location.pathname === '/chair';
 
   useEffect(() => {
     setDrawerOpen(false);
+    setDelegationMenuOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {
@@ -284,6 +322,24 @@ export default function Layout() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [drawerOpen]);
+
+  useEffect(() => {
+    if (!delegationMenuOpen) return;
+    const onPointer = (e: MouseEvent) => {
+      if (delegationMenuRef.current && !delegationMenuRef.current.contains(e.target as Node)) {
+        setDelegationMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setDelegationMenuOpen(false);
+    };
+    window.addEventListener('mousedown', onPointer);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onPointer);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [delegationMenuOpen]);
 
   const ledger = state.trades
     .filter((t) => t.kind === 'BARTER' && t.status === 'APPROVED')
@@ -322,7 +378,7 @@ export default function Layout() {
             </button>
           </div>
 
-          {/* Right: Compact Active Tab Badge, Live RESERVES, Locked DELEGATION PIN Button, and CHAIR ACCESS */}
+          {/* Right: Compact Active Tab Badge, Live RESERVES, Origin-Aware DELEGATION PIN Popover/Modal, and CHAIR ACCESS */}
           <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2">
             {/* Active Tab Badge */}
             <span className="inline-flex items-center gap-1.5 border border-hairline bg-[#111614] px-2 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-gold">
@@ -350,19 +406,66 @@ export default function Layout() {
               </span>
             )}
 
-            {/* Locked DELEGATION PIN Button / Identity */}
+            {/* Locked DELEGATION PIN Button / Origin-Aware Popover */}
             {me ? (
-              <div className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1.5 border border-gold/40 bg-[#111614] px-2.5 py-1 font-mono text-[10px] sm:text-[11px]">
-                <Lock size={11} className="text-gold shrink-0" />
-                <span className="font-bold uppercase tracking-wider text-ivory truncate max-w-[85px] sm:max-w-[130px]">{me}</span>
+              <div ref={delegationMenuRef} className="relative">
                 <button
                   type="button"
-                  onClick={releaseDelegation}
-                  className="ml-1 text-[10px] text-sage underline hover:text-crimson"
-                  title="Clear authentication session and return to Viewer mode"
+                  onClick={() => setDelegationMenuOpen((o) => !o)}
+                  aria-expanded={delegationMenuOpen}
+                  aria-haspopup="menu"
+                  className="inline-flex min-h-[44px] sm:min-h-0 items-center gap-1.5 border border-gold/50 bg-[#111614] px-2.5 py-1 font-mono text-[10px] sm:text-[11px] transition-colors hover:border-gold"
                 >
-                  Out
+                  <Lock size={11} className="text-gold shrink-0" />
+                  <span className="font-bold uppercase tracking-wider text-ivory truncate max-w-[85px] sm:max-w-[130px]">{me}</span>
+                  <ChevronDown size={11} className={`text-gold transition-transform duration-150 ${delegationMenuOpen ? 'rotate-180' : ''}`} />
                 </button>
+
+                <AnimatePresence>
+                  {delegationMenuOpen && (
+                    <motion.div
+                      role="menu"
+                      aria-label="Delegation Session Controls"
+                      initial={{ opacity: 0, scale: 0.94 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.96 }}
+                      transition={POPOVER_TRANSITION}
+                      className="origin-top-right absolute right-0 top-full mt-1.5 z-50 w-64 border border-gold/50 bg-[#111614] p-3 shadow-[0_12px_32px_rgba(0,0,0,0.85)] font-mono text-xs will-change-transform"
+                    >
+                      <div className="border-b border-[#26302B] pb-2 mb-2.5">
+                        <p className="text-[9px] uppercase tracking-[0.18em] text-gold">Authenticated Delegation</p>
+                        <p className="mt-0.5 font-serif text-lg text-ivory leading-tight">{me}</p>
+                        <p className={`mt-1 tabular text-[11px] font-bold ${bankrupt ? 'text-crimson' : 'text-emerald'}`}>
+                          {bankrupt ? 'SOVEREIGN DEFAULT ($0)' : `RESERVES: $${Math.round(reserves).toLocaleString()}`}
+                        </p>
+                      </div>
+                      <div className="space-y-1.5">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setDelegationMenuOpen(false);
+                            setClaimOpen(true);
+                          }}
+                          className="btn w-full min-h-[44px] sm:min-h-[34px] !py-1.5 text-[10px] justify-start"
+                        >
+                          <Lock size={11} className="text-gold" /> Switch Delegation PIN
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setDelegationMenuOpen(false);
+                            releaseDelegation();
+                          }}
+                          className="btn btn-crimson w-full min-h-[44px] sm:min-h-[34px] !py-1.5 text-[10px] justify-start"
+                        >
+                          <LogOut size={11} /> Log Out / Viewer Mode
+                        </button>
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
               </div>
             ) : (
               <button
@@ -428,8 +531,8 @@ export default function Layout() {
               initial={{ x: '-100%' }}
               animate={{ x: 0 }}
               exit={{ x: '-100%' }}
-              transition={{ type: 'tween', duration: 0.22, ease: 'easeOut' }}
-              className="relative z-10 flex h-full w-[85vw] max-w-xs flex-col border-r border-[#26302B] bg-[#111614] shadow-[8px_0_32px_rgba(0,0,0,0.75)]"
+              transition={{ type: 'tween', duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="relative z-10 flex h-full w-[85vw] max-w-xs flex-col border-r border-[#26302B] bg-[#111614] shadow-[8px_0_32px_rgba(0,0,0,0.75)] will-change-transform"
             >
               {/* Drawer Header */}
               <div className="flex items-center justify-between border-b border-[#26302B] bg-[#0A0D0C] px-4 py-3.5">
@@ -452,65 +555,92 @@ export default function Layout() {
                 </button>
               </div>
 
-              {/* Vertical Navigation Tabs */}
+              {/* Vertical Navigation Tabs with Shared Layout Pill Glide */}
               <nav className="flex-1 overflow-y-auto py-2" aria-label="Primary Navigation">
-                <ul className="space-y-1 px-2">
-                  {NAV.map((item) => {
-                    const Icon = item.icon;
-                    const active = isNavItemActive(item, location.pathname);
-                    return (
-                      <li key={item.to}>
+                <LayoutGroup id="hamburger-drawer-nav">
+                  <ul className="space-y-1 px-2">
+                    {NAV.map((item) => {
+                      const Icon = item.icon;
+                      const active = isNavItemActive(item, location.pathname);
+                      return (
+                        <li key={item.to}>
+                          <NavLink
+                            to={item.to}
+                            end={item.end}
+                            onClick={() => setDrawerOpen(false)}
+                            className={`group relative flex min-h-[48px] items-center justify-between border px-3 py-3.5 font-mono text-xs uppercase tracking-[0.14em] transition-colors ${
+                              active
+                                ? 'border-transparent font-bold text-[#D4AF37]'
+                                : 'border-transparent text-ivory/80 hover:border-[#26302B] hover:bg-[#161C19] hover:text-ivory'
+                            }`}
+                          >
+                            {active && (
+                              <>
+                                <motion.span
+                                  layoutId="drawer-active-pill"
+                                  transition={TERMINAL_SPRING}
+                                  className="pointer-events-none absolute inset-0 border border-[#D4AF37]/50 bg-[#D4AF37]/15"
+                                />
+                                <motion.span
+                                  layoutId="drawer-active-rail"
+                                  transition={TERMINAL_SPRING}
+                                  className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-[#D4AF37]"
+                                />
+                              </>
+                            )}
+                            <span className="relative z-10 flex items-center gap-3">
+                              <Icon size={15} className={active ? 'text-[#D4AF37]' : 'text-sage group-hover:text-[#D4AF37]'} />
+                              <span>{item.label}</span>
+                            </span>
+                            {item.to === '/trade' && incomingTrades > 0 && (
+                              <span className="relative z-10 rounded-full bg-crimson px-2 py-0.5 font-mono text-[10px] font-bold text-ivory animate-pulse">
+                                {incomingTrades}
+                              </span>
+                            )}
+                            {item.to === '/comms' && unreadComms > 0 && (
+                              <span className="relative z-10 rounded-full bg-crimson px-2 py-0.5 font-mono text-[10px] font-bold text-ivory animate-pulse">
+                                {unreadComms}
+                              </span>
+                            )}
+                          </NavLink>
+                        </li>
+                      );
+                    })}
+
+                    {isChair && (
+                      <li className="pt-2 mt-2 border-t border-[#26302B]">
                         <NavLink
-                          to={item.to}
-                          end={item.end}
+                          to="/admin"
                           onClick={() => setDrawerOpen(false)}
-                          className={`group relative flex min-h-[48px] items-center justify-between border px-3 py-3.5 font-mono text-xs uppercase tracking-[0.14em] transition-colors ${
-                            active
-                              ? 'border-[#D4AF37]/50 bg-[#D4AF37]/10 font-bold text-[#D4AF37]'
-                              : 'border-transparent text-ivory/80 hover:border-[#26302B] hover:bg-[#161C19] hover:text-ivory'
+                          className={`relative flex min-h-[48px] items-center justify-between border px-3 py-3.5 font-mono text-xs uppercase tracking-[0.14em] transition-colors ${
+                            isAdminActive
+                              ? 'border-transparent font-bold text-crimson'
+                              : 'border-transparent text-crimson/80 hover:border-crimson/40 hover:bg-crimson/10 hover:text-crimson'
                           }`}
                         >
-                          {active && <span className="absolute inset-y-0 left-0 w-1 bg-[#D4AF37]" />}
-                          <span className="flex items-center gap-3">
-                            <Icon size={15} className={active ? 'text-[#D4AF37]' : 'text-sage group-hover:text-[#D4AF37]'} />
-                            <span>{item.label}</span>
+                          {isAdminActive && (
+                            <>
+                              <motion.span
+                                layoutId="drawer-active-pill"
+                                transition={TERMINAL_SPRING}
+                                className="pointer-events-none absolute inset-0 border border-crimson/60 bg-crimson/15"
+                              />
+                              <motion.span
+                                layoutId="drawer-active-rail"
+                                transition={TERMINAL_SPRING}
+                                className="pointer-events-none absolute inset-y-0 left-0 w-1 bg-crimson"
+                              />
+                            </>
+                          )}
+                          <span className="relative z-10 flex items-center gap-3">
+                            <ShieldAlert size={15} />
+                            <span>CHAIR CONTROL</span>
                           </span>
-                          {item.to === '/trade' && incomingTrades > 0 && (
-                            <span className="rounded-full bg-crimson px-2 py-0.5 font-mono text-[10px] font-bold text-ivory animate-pulse">
-                              {incomingTrades}
-                            </span>
-                          )}
-                          {item.to === '/comms' && unreadComms > 0 && (
-                            <span className="rounded-full bg-crimson px-2 py-0.5 font-mono text-[10px] font-bold text-ivory animate-pulse">
-                              {unreadComms}
-                            </span>
-                          )}
                         </NavLink>
                       </li>
-                    );
-                  })}
-
-                  {isChair && (
-                    <li className="pt-2 mt-2 border-t border-[#26302B]">
-                      <NavLink
-                        to="/admin"
-                        onClick={() => setDrawerOpen(false)}
-                        className={({ isActive }) =>
-                          `relative flex min-h-[48px] items-center justify-between border px-3 py-3.5 font-mono text-xs uppercase tracking-[0.14em] transition-colors ${
-                            isActive
-                              ? 'border-crimson/60 bg-crimson/15 font-bold text-crimson'
-                              : 'border-transparent text-crimson/80 hover:border-crimson/40 hover:bg-crimson/10 hover:text-crimson'
-                          }`
-                        }
-                      >
-                        <span className="flex items-center gap-3">
-                          <ShieldAlert size={15} />
-                          <span>CHAIR CONTROL</span>
-                        </span>
-                      </NavLink>
-                    </li>
-                  )}
-                </ul>
+                    )}
+                  </ul>
+                </LayoutGroup>
               </nav>
 
               {/* Drawer Footer Status */}
@@ -539,8 +669,8 @@ export default function Layout() {
             initial={{ opacity: 0, y: -16, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -16, scale: 0.95 }}
-            transition={{ duration: 0.2 }}
-            className="fixed top-14 right-4 z-[100] flex items-center gap-3 border border-gold bg-basalt px-4 py-3 shadow-[0_4px_24px_rgba(0,0,0,0.6)] backdrop-blur"
+            transition={POPOVER_TRANSITION}
+            className="fixed top-14 right-4 z-[100] origin-top-right flex items-center gap-3 border border-gold bg-basalt px-4 py-3 shadow-[0_4px_24px_rgba(0,0,0,0.6)] backdrop-blur will-change-transform"
             role="status"
             aria-live="polite"
           >

@@ -2,11 +2,12 @@ import type { RootState, Updates } from './types';
 import { createSeed } from './seed';
 
 export type SyncMode = 'FIREBASE' | 'LOCAL';
+export type SyncSource = 'LOCAL' | 'REMOTE';
 
 export interface Backend {
   mode: SyncMode;
   /** Subscribe to the raw (DB-form) root. Returns unsubscribe. */
-  subscribe(cb: (raw: unknown) => void): () => void;
+  subscribe(cb: (raw: unknown, source?: SyncSource) => void): () => void;
   /** Multi-path update. `null` values delete. */
   update(updates: Updates): Promise<void>;
   /** Write the seed only when the DB is empty. */
@@ -56,7 +57,7 @@ const CHANNEL = 'brics-net:sync';
 
 export function createLocalBackend(): Backend {
   let channel: BroadcastChannel | null = null;
-  const listeners = new Set<(raw: unknown) => void>();
+  const listeners = new Set<(raw: unknown, source?: SyncSource) => void>();
 
   const read = (): Record<string, unknown> | null => {
     try {
@@ -71,7 +72,7 @@ export function createLocalBackend(): Backend {
   };
   const emit = () => {
     const root = read();
-    listeners.forEach((l) => l(root));
+    listeners.forEach((l) => l(root, 'LOCAL'));
   };
 
   const onStorage = (e: StorageEvent) => {
@@ -110,7 +111,7 @@ export function createLocalBackend(): Backend {
     subscribe(cb) {
       if (listeners.size === 0) attach();
       listeners.add(cb);
-      cb(read());
+      cb(read(), 'LOCAL');
       return () => {
         listeners.delete(cb);
         detach();
@@ -166,14 +167,14 @@ export function createFirebaseBackend(): Backend {
     mode: 'FIREBASE',
     subscribe(cb) {
       // Optimistic initial local snapshot while Firebase syncs
-      const unsubLocal = local.subscribe(cb);
+      const unsubLocal = local.subscribe((raw) => cb(raw, 'LOCAL'));
       // Real-time synchronization directly from Firebase RTDB
       const unsubFirebase = onValue(
         root,
         (snap) => {
           const val = snap.val();
           if (val) {
-            cb(val);
+            cb(val, 'REMOTE');
             try {
               localStorage.setItem('brics-net:state:v1', JSON.stringify(val));
             } catch {
@@ -183,6 +184,14 @@ export function createFirebaseBackend(): Backend {
         },
         (err) => {
           console.warn('[BRICS-NET] Firebase onValue listener error:', err);
+          let cached: unknown = null;
+          try {
+            const s = localStorage.getItem('brics-net:state:v1');
+            cached = s ? JSON.parse(s) : null;
+          } catch {
+            cached = null;
+          }
+          cb(cached, 'REMOTE');
         },
       );
       return () => {

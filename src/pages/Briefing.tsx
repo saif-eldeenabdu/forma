@@ -1,5 +1,6 @@
 import { useState, memo } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
+import { TERMINAL_SPRING, SHARP_TRANSITION } from '../lib/motion';
 import { PageHeader, Panel } from '../components/ui';
 import { BookOpen, DollarSign, TrendingUp, FileText, Gavel, AlertTriangle, CheckCircle2, ShieldAlert } from 'lucide-react';
 
@@ -30,35 +31,46 @@ export default function Briefing() {
         </span>
       </PageHeader>
 
-      {/* Sub-tab Navigation Bar */}
-      <div role="tablist" className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-px border border-hairline bg-hairline">
-        {SUB_TABS.map((t) => {
-          const Icon = t.icon;
-          const isActive = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => setActiveTab(t.id)}
-              className={`flex-1 min-h-[44px] flex items-center justify-center gap-2 px-4 py-3 font-mono text-xs uppercase tracking-[0.12em] transition-all relative ${
-                isActive
-                  ? 'bg-gold text-obsidian font-bold shadow-[0_0_20px_rgba(212,175,55,0.25)]'
-                  : 'bg-charcoal text-sage hover:text-ivory hover:bg-charcoal/80'
-              }`}
-            >
-              <Icon size={14} className={isActive ? 'text-obsidian' : 'text-gold'} />
-              <span>{t.label}</span>
-              {isActive && (
-                <motion.span
-                  layoutId="guide-active-tab"
-                  className="absolute bottom-0 inset-x-0 h-0.5 bg-obsidian"
-                />
-              )}
-            </button>
-          );
-        })}
-      </div>
+      {/* Sub-tab Navigation Bar with Shared Layout Pill Glide */}
+      <LayoutGroup id="guide-subtabs">
+        <div role="tablist" className="grid grid-cols-1 sm:grid-cols-2 lg:flex lg:flex-wrap gap-px border border-hairline bg-hairline">
+          {SUB_TABS.map((t) => {
+            const Icon = t.icon;
+            const isActive = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
+                onClick={() => setActiveTab(t.id)}
+                className={`relative flex-1 min-h-[44px] flex items-center justify-center gap-2 bg-charcoal px-4 py-3 font-mono text-xs uppercase tracking-[0.12em] transition-colors ${
+                  isActive
+                    ? 'text-[#D4AF37] font-bold'
+                    : 'text-sage hover:text-ivory hover:bg-[#161C19]'
+                }`}
+              >
+                {isActive && (
+                  <>
+                    <motion.span
+                      layoutId="guide-subtab-pill"
+                      transition={TERMINAL_SPRING}
+                      className="pointer-events-none absolute inset-0 border border-[#D4AF37]/50 bg-[#D4AF37]/15"
+                    />
+                    <motion.span
+                      layoutId="guide-subtab-bar"
+                      transition={TERMINAL_SPRING}
+                      className="pointer-events-none absolute bottom-0 inset-x-0 h-[2px] bg-[#D4AF37]"
+                    />
+                  </>
+                )}
+                <Icon size={14} className="relative z-10 text-[#D4AF37]" />
+                <span className="relative z-10">{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </LayoutGroup>
 
       {/* Content Area */}
       <AnimatePresence mode="wait">
@@ -67,7 +79,7 @@ export default function Briefing() {
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.15 }}
+          transition={SHARP_TRANSITION}
           className="space-y-4"
         >
           {activeTab === 'topic' && <TopicTab />}

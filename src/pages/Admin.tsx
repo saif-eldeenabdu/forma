@@ -1,13 +1,16 @@
 import { useEffect, useState, memo, type FormEvent, type ReactNode } from 'react';
+import { LayoutGroup, motion } from 'framer-motion';
 import { AlertTriangle, ArrowDown, ArrowUp, Check, DollarSign, Gavel, Landmark, Lock, Megaphone, Pause, Play, Radio, RotateCcw, ShieldCheck, SkipForward, Skull, Sparkles, Trash2, TrendingUp, X } from 'lucide-react';
 import { COUNTRIES, FULL_MEMBERS, PARTNERS, DEFAULT_DELEGATION_PINS } from '../data/countries';
 import { DEFAULT_TICKERS, TICKER_SYMBOLS, calculatePortfolioValue, STARTING_CASH } from '../data/exchange';
 import { BRICS_CLEAR_QUORUM, getReserves, isBankrupt, useStore } from '../lib/store';
+import { TERMINAL_SPRING } from '../lib/motion';
 import { fmtMT, grainType } from '../data/grain';
 import { sortMotions } from '../lib/motions';
 import { fmtRate } from '../lib/markets';
 import type { Severity, TickerSymbol, TimerType } from '../lib/types';
 import { Field, PageHeader, Panel, fmtSecondsLabel } from '../components/ui';
+import { AsyncActionButton, HoldToConfirmButton, TerminalToggle, useActionFeedback } from '../components/interactions';
 import { TimerPanel } from '../components/Timer';
 import { motionLine } from '../components/Overlays';
 
@@ -31,11 +34,17 @@ function PinGate({ onSuccess }: { onSuccess?: () => void }) {
   const { unlock } = useStore();
   const [pin, setPin] = useState('');
   const [err, setErr] = useState(false);
-  const submit = (e: FormEvent) => {
+  const feedback = useActionFeedback();
+
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (unlock(pin)) {
+    if (feedback.isBusy) return;
+    const ok = await feedback.trigger(() => unlock(pin));
+    if (ok) {
       setPin('');
-      onSuccess?.();
+      setTimeout(() => {
+        onSuccess?.();
+      }, 200);
     } else {
       setErr(true);
       setPin('');
@@ -61,9 +70,16 @@ function PinGate({ onSuccess }: { onSuccess?: () => void }) {
             aria-label="Chair PIN"
           />
           {err && <p className="font-mono text-[11px] uppercase text-crimson">Access denied // invalid PIN</p>}
-          <button className="btn btn-gold w-full" type="submit">
+          <AsyncActionButton
+            type="submit"
+            status={feedback.status}
+            loadingLabel="VERIFYING…"
+            successLabel="✓ UNLOCKED"
+            errorLabel="✕ INVALID PIN"
+            className="btn btn-gold w-full min-h-[44px]"
+          >
             <Lock size={13} /> Authenticate
-          </button>
+          </AsyncActionButton>
         </form>
       </Panel>
     </div>
@@ -90,13 +106,32 @@ const TimerTab = memo(function TimerTab() {
       <div className="space-y-3">
         <TimerPanel />
         <Panel title="Timer Controls">
-          <div className="grid grid-cols-3 gap-px border border-hairline bg-hairline">
-            {(['GSL', 'MOD', 'UNMOD'] as TimerType[]).map((k) => (
-              <button key={k} onClick={() => actions.setTimerType(k)} className={`min-h-[44px] py-2 font-mono text-[11px] uppercase tracking-[0.14em] ${t.type === k ? 'bg-gold text-obsidian' : 'bg-charcoal text-sage hover:text-ivory'}`}>
-                {k === 'GSL' ? 'GSL' : k === 'MOD' ? 'Mod Caucus' : 'Unmod Caucus'}
-              </button>
-            ))}
-          </div>
+          <LayoutGroup id="chair-timer-mode">
+            <div className="grid grid-cols-3 gap-px border border-hairline bg-hairline">
+              {(['GSL', 'MOD', 'UNMOD'] as TimerType[]).map((k) => {
+                const active = t.type === k;
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => actions.setTimerType(k)}
+                    className={`relative min-h-[44px] bg-charcoal py-2 font-mono text-[11px] uppercase tracking-[0.14em] transition-colors ${
+                      active ? 'text-[#D4AF37] font-bold' : 'text-sage hover:text-ivory'
+                    }`}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="chair-timer-mode-pill"
+                        transition={TERMINAL_SPRING}
+                        className="pointer-events-none absolute inset-0 border border-[#D4AF37]/50 bg-[#D4AF37]/15"
+                      />
+                    )}
+                    <span className="relative z-10">{k === 'GSL' ? 'GSL' : k === 'MOD' ? 'Mod Caucus' : 'Unmod Caucus'}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </LayoutGroup>
           <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2">
             <button className="btn btn-emerald" onClick={actions.startTimer} disabled={isExpired}><Play size={13} /> Start</button>
             <button className="btn" onClick={actions.pauseTimer}><Pause size={13} /> Pause</button>
@@ -266,7 +301,18 @@ function CurrencyRow({ code }: { code: string }) {
         <input type="range" min={-15} max={15} step={0.5} value={pct} onChange={(e) => setPct(Number(e.target.value))} className="w-full accent-[#D4AF37]" aria-label={`${code} shift`} />
         <span className={`tabular w-14 text-right text-sm ${pct > 0 ? 'text-emerald' : pct < 0 ? 'text-crimson' : 'text-sage'}`}>{pct > 0 ? '+' : ''}{pct.toFixed(1)}%</span>
       </div>
-      <button className="btn col-span-2 sm:col-span-1" disabled={pct === 0} onClick={() => { actions.shiftCurrency(code, pct); setPct(0); }}>Apply</button>
+      <AsyncActionButton
+        className="btn col-span-2 sm:col-span-1"
+        disabled={pct === 0}
+        loadingLabel="SHIFTING…"
+        successLabel="✓ APPLIED"
+        onAction={() => {
+          actions.shiftCurrency(code, pct);
+          setPct(0);
+        }}
+      >
+        Apply
+      </AsyncActionButton>
     </li>
   );
 }
@@ -277,7 +323,20 @@ const MarketsTab = memo(function MarketsTab() {
   return (
     <div className="grid grid-cols-1 gap-3 xl:grid-cols-5">
       <div className="xl:col-span-3">
-        <Panel title="Currency Sliders // + strengthens / − weakens vs USD" right={<button className="btn btn-emerald !py-1" onClick={actions.rally}><TrendingUp size={12} /> De-dollarization Rally</button>} bodyClass="p-0">
+        <Panel
+          title="Currency Sliders // + strengthens / − weakens vs USD"
+          right={
+            <AsyncActionButton
+              className="btn btn-emerald !py-1"
+              loadingLabel="RALLYING…"
+              successLabel="✓ RALLY EXECUTED"
+              onAction={() => actions.rally()}
+            >
+              <TrendingUp size={12} /> De-dollarization Rally
+            </AsyncActionButton>
+          }
+          bodyClass="p-0"
+        >
           <ul className="divide-y divide-hairline">
             {Object.keys(state.currencies).map((c) => <CurrencyRow key={c} code={c} />)}
           </ul>
@@ -294,13 +353,15 @@ const MarketsTab = memo(function MarketsTab() {
         </Panel>
         <div className="mt-3">
           <Panel title="Suez Canal Toll Currency" tone={cs.suezTollCurrency === 'BRICS_PAY' ? 'gold' : undefined}>
-            <div className="grid grid-cols-2 gap-px border border-hairline bg-hairline" role="radiogroup" aria-label="Suez Canal Toll Currency">
-              {(['USD', 'BRICS_PAY'] as const).map((c) => (
-                <button key={c} role="radio" aria-checked={cs.suezTollCurrency === c} onClick={() => actions.setSuezToll(c)} className={`py-2 font-mono text-[11px] uppercase tracking-wider ${cs.suezTollCurrency === c ? 'bg-gold text-obsidian' : 'bg-charcoal text-sage hover:text-ivory'}`}>
-                  {c === 'USD' ? 'USD' : 'BRICS Pay / Local'}
-                </button>
-              ))}
-            </div>
+            <TerminalToggle
+              checked={cs.suezTollCurrency === 'BRICS_PAY'}
+              onChange={(next) => actions.setSuezToll(next ? 'BRICS_PAY' : 'USD')}
+              tone="gold"
+              offLabel="USD [Default]"
+              onLabel="BRICS Pay / Local"
+              ariaLabel="Suez Canal Toll Currency"
+              className="w-full justify-between"
+            />
             <p className="mt-2 text-xs text-sage">Switching to BRICS Pay: USD share −3.5, adoption +8.0, EGP +2.8%. Switching back reverses the effects.</p>
           </Panel>
         </div>
@@ -312,17 +373,31 @@ const MarketsTab = memo(function MarketsTab() {
 /* ------------------------------ News ------------------------------ */
 const NewsTab = memo(function NewsTab() {
   const { state, actions } = useStore();
+  const feedback = useActionFeedback();
   const [text, setText] = useState('');
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    actions.addNews(text);
-    setText('');
+    if (!text.trim() || feedback.isBusy) return;
+    const clean = text;
+    void feedback.trigger(() => {
+      actions.addNews(clean);
+      setText('');
+    });
   };
   return (
     <Panel title="Live News Ticker" bodyClass="p-0">
-      <form onSubmit={submit} className="flex gap-2 border-b border-hairline p-3">
+      <form onSubmit={submit} className="flex flex-col sm:flex-row gap-2 border-b border-hairline p-3">
         <input className="field" value={text} onChange={(e) => setText(e.target.value)} placeholder="HEADLINE: type a wire item for every screen…" aria-label="News headline" />
-        <button className="btn btn-gold shrink-0" type="submit" disabled={!text.trim()}>Publish</button>
+        <AsyncActionButton
+          type="submit"
+          status={feedback.status}
+          disabled={!text.trim() && feedback.status === 'idle'}
+          loadingLabel="BROADCASTING…"
+          successLabel="✓ PUBLISHED"
+          className="btn btn-gold shrink-0"
+        >
+          Publish
+        </AsyncActionButton>
       </form>
       <ul className="divide-y divide-hairline">
         {state.newsTicker.map((n, i) => (
@@ -363,9 +438,23 @@ const TradesTab = memo(function TradesTab() {
               <p className="font-serif text-lg leading-tight text-ivory">{t.from} <span className="text-gold">⇄</span> {t.to}</p>
               <p className="tabular text-xs"><span className="text-sage">GIVES</span> {t.offer} <span className="text-sage">FOR</span> {t.request}</p>
               {t.note && <p className="text-xs text-sage italic">{t.note}</p>}
-              <div className="mt-2 flex gap-2">
-                <button className="btn btn-emerald" onClick={() => actions.resolveTrade(t.id, true)}><Check size={12} /> Approve &amp; Print to Ledger</button>
-                <button className="btn btn-crimson" onClick={() => actions.resolveTrade(t.id, false)}><X size={12} /> Reject</button>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <AsyncActionButton
+                  className="btn btn-emerald"
+                  loadingLabel="APPROVING…"
+                  successLabel="✓ PRINTED TO LEDGER"
+                  onAction={() => actions.resolveTrade(t.id, true)}
+                >
+                  <Check size={12} /> Approve &amp; Print to Ledger
+                </AsyncActionButton>
+                <AsyncActionButton
+                  className="btn btn-crimson"
+                  loadingLabel="REJECTING…"
+                  successLabel="✓ REJECTED"
+                  onAction={() => actions.resolveTrade(t.id, false)}
+                >
+                  <X size={12} /> Reject
+                </AsyncActionButton>
               </div>
             </li>
           ))}
@@ -373,13 +462,19 @@ const TradesTab = memo(function TradesTab() {
 
         {pendingCounterparty.length > 0 && (
           <div className="border-t border-hairline bg-charcoal/40 p-3">
-            <button
-              onClick={() => setShowPendingCounterparty(!showPendingCounterparty)}
-              className="flex w-full items-center justify-between font-mono text-xs text-sage hover:text-ivory"
-            >
-              <span>View Pending Counterparty Confirmation ({pendingCounterparty.length})</span>
-              <span className="text-[10px]">{showPendingCounterparty ? '▲ HIDE' : '▼ SHOW'}</span>
-            </button>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-mono text-xs text-sage">
+                Pending Counterparty Confirmation ({pendingCounterparty.length})
+              </span>
+              <TerminalToggle
+                checked={showPendingCounterparty}
+                onChange={setShowPendingCounterparty}
+                tone="gold"
+                offLabel="HIDE"
+                onLabel="SHOW"
+                ariaLabel="Toggle pending counterparty trades"
+              />
+            </div>
             {showPendingCounterparty && (
               <ul className="mt-2 divide-y divide-hairline border-t border-hairline/60">
                 {pendingCounterparty.map((t) => (
@@ -390,12 +485,22 @@ const TradesTab = memo(function TradesTab() {
                     </div>
                     <p className="tabular mt-1 text-xs text-sage">{t.offer} for {t.request}</p>
                     <div className="mt-2 flex gap-2">
-                      <button className="btn btn-emerald !py-1 text-xs" onClick={() => actions.resolveTrade(t.id, true)}>
+                      <AsyncActionButton
+                        className="btn btn-emerald !py-1 text-xs"
+                        loadingLabel="APPROVING…"
+                        successLabel="✓ APPROVED"
+                        onAction={() => actions.resolveTrade(t.id, true)}
+                      >
                         Force Approve
-                      </button>
-                      <button className="btn btn-crimson !py-1 text-xs" onClick={() => actions.resolveTrade(t.id, false)}>
+                      </AsyncActionButton>
+                      <AsyncActionButton
+                        className="btn btn-crimson !py-1 text-xs"
+                        loadingLabel="DISMISSING…"
+                        successLabel="✓ DISMISSED"
+                        onAction={() => actions.resolveTrade(t.id, false)}
+                      >
                         Dismiss
-                      </button>
+                      </AsyncActionButton>
                     </div>
                   </li>
                 ))}
@@ -419,8 +524,22 @@ const TradesTab = memo(function TradesTab() {
               <p className="mt-1 whitespace-pre-wrap text-sm text-ivory/85">{d.body}</p>
               {d.status === 'PENDING' && (
                 <div className="mt-2 flex gap-2">
-                  <button className="btn btn-emerald" onClick={() => actions.resolveDirective(d.id, true)}><Check size={12} /> Approve</button>
-                  <button className="btn btn-crimson" onClick={() => actions.resolveDirective(d.id, false)}><X size={12} /> Dismiss</button>
+                  <AsyncActionButton
+                    className="btn btn-emerald"
+                    loadingLabel="APPROVING…"
+                    successLabel="✓ APPROVED"
+                    onAction={() => actions.resolveDirective(d.id, true)}
+                  >
+                    <Check size={12} /> Approve
+                  </AsyncActionButton>
+                  <AsyncActionButton
+                    className="btn btn-crimson"
+                    loadingLabel="DISMISSING…"
+                    successLabel="✓ DISMISSED"
+                    onAction={() => actions.resolveDirective(d.id, false)}
+                  >
+                    <X size={12} /> Dismiss
+                  </AsyncActionButton>
                 </div>
               )}
             </li>
@@ -442,8 +561,23 @@ const TradesTab = memo(function TradesTab() {
                 </p>
                 <p className={`tabular text-[11px] ${short ? 'text-crimson' : 'text-sage'}`}>Exporter stock: {fmtMT(stock)}{short ? ' — insufficient' : ''}</p>
                 <div className="mt-2 flex gap-2">
-                  <button className="btn btn-emerald" disabled={short} onClick={() => actions.resolveGrain(g.id, true)}><Check size={12} /> Approve &amp; Clear</button>
-                  <button className="btn btn-crimson" onClick={() => actions.resolveGrain(g.id, false)}><X size={12} /> Reject</button>
+                  <AsyncActionButton
+                    className="btn btn-emerald"
+                    disabled={short}
+                    loadingLabel="CLEARING…"
+                    successLabel="✓ CLEARED"
+                    onAction={() => actions.resolveGrain(g.id, true)}
+                  >
+                    <Check size={12} /> Approve &amp; Clear
+                  </AsyncActionButton>
+                  <AsyncActionButton
+                    className="btn btn-crimson"
+                    loadingLabel="REJECTING…"
+                    successLabel="✓ REJECTED"
+                    onAction={() => actions.resolveGrain(g.id, false)}
+                  >
+                    <X size={12} /> Reject
+                  </AsyncActionButton>
                 </div>
               </li>
             );
@@ -602,16 +736,32 @@ const SwanTab = memo(function SwanTab() {
 
       <div className="grid grid-cols-1 gap-3 xl:grid-cols-2 2xl:grid-cols-4">
         <SwanCard title="Mode 1 // The Barter Protocol" desc='Cows for Grapevines. Full-screen alert; fiat rates glitch to ERR_FIAT_NULL; the Trade Floor locks money and opens the Physical Barter Ledger.'>
-          <button className="btn btn-crimson w-full !py-3" onClick={actions.triggerBarter}><Skull size={14} /> Trigger Barter Protocol</button>
+          <HoldToConfirmButton
+            holdMs={850}
+            tone="crimson"
+            hint="HOLD TO TRIGGER"
+            className="btn btn-crimson w-full min-h-[44px] !py-3"
+            onConfirm={actions.triggerBarter}
+          >
+            <Skull size={14} /> Trigger Barter Protocol
+          </HoldToConfirmButton>
           <button className="btn mt-2 w-full" onClick={actions.triggerSwiftBlackout}>SWIFT Blackout only (transfers locked)</button>
         </SwanCard>
 
         <SwanCard title="Mode 2 // Rogue State Treasury Dump" desc="An unnamed member dumps $150B in US Treasuries. USD slides sharply, volatility spikes, SAR/AED face peg pressure.">
-          <button className="btn btn-crimson w-full !py-3" onClick={actions.triggerBondDump}><AlertTriangle size={14} /> Dump $150B in Treasuries</button>
+          <HoldToConfirmButton
+            holdMs={850}
+            tone="crimson"
+            hint="HOLD TO DUMP"
+            className="btn btn-crimson w-full min-h-[44px] !py-3"
+            onConfirm={actions.triggerBondDump}
+          >
+            <AlertTriangle size={14} /> Dump $150B in Treasuries
+          </HoldToConfirmButton>
         </SwanCard>
 
         <SwanCard title="Mode 3 // Secondary Sanctions Roulette" desc="Stamps SANCTIONED // SWIFT CUTOFF on the country, drops its currency 12%, and opens a 10-minute BRICS Pay bail-out window.">
-          <div className="flex flex-col sm:flex-row gap-2">
+          <div className="flex flex-col gap-2">
             <select className="field" value={country} onChange={(e) => setCountry(e.target.value)} aria-label="Country to sanction">
               <optgroup label="FULL BRICS MEMBERS (11)">
                 {FULL_MEMBERS.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
@@ -620,7 +770,15 @@ const SwanTab = memo(function SwanTab() {
                 {PARTNERS.map((c) => <option key={c.name} value={c.name}>{c.name}</option>)}
               </optgroup>
             </select>
-            <button className="btn btn-crimson shrink-0" onClick={() => actions.imposeSanctions(country)}>Impose Secondary Sanctions</button>
+            <HoldToConfirmButton
+              holdMs={850}
+              tone="crimson"
+              hint="HOLD TO SANCTION"
+              className="btn btn-crimson w-full min-h-[44px]"
+              onConfirm={() => actions.imposeSanctions(country)}
+            >
+              Impose Secondary Sanctions
+            </HoldToConfirmButton>
           </div>
           {sanctioned.length > 0 ? (
             <div className="mt-3 flex flex-wrap items-center gap-2">
@@ -649,9 +807,16 @@ const SwanTab = memo(function SwanTab() {
                 <button key={n} onClick={() => setFreezeAmt(n)} aria-pressed={freezeAmt === n} className={`tabular py-2 text-xs ${freezeAmt === n ? 'bg-crimson text-ivory' : 'bg-charcoal text-sage hover:text-ivory'}`}>${n}B</button>
               ))}
             </div>
-            <button className="btn btn-crimson w-full !py-3" onClick={() => actions.executeAssetFreeze(freezeCountry, freezeAmt)} disabled={cs.currentMode === 'ASSET_FREEZE'}>
+            <HoldToConfirmButton
+              holdMs={850}
+              tone="crimson"
+              hint="HOLD TO FREEZE"
+              className="btn btn-crimson w-full min-h-[44px] !py-3"
+              disabled={cs.currentMode === 'ASSET_FREEZE'}
+              onConfirm={() => actions.executeAssetFreeze(freezeCountry, freezeAmt)}
+            >
               <Skull size={14} /> Execute Asset Freeze
-            </button>
+            </HoldToConfirmButton>
             {cs.assetFreeze && (
               <div className="border border-hairline bg-charcoal/50 p-2">
                 <p className="tabular text-[11px] text-sage">
@@ -668,22 +833,25 @@ const SwanTab = memo(function SwanTab() {
           title="Mode 5 // NSA & BRICS Cyber Breach (Wiretap Leak)"
           desc="Hijacks the entire Main Terminal with a flashing Cyber Attack overlay displaying private diplomatic cables in real-time."
         >
-          <button
-            className={`btn w-full !py-3 font-bold uppercase tracking-wider ${
-              cs.cyberAttackActive ? 'btn-emerald' : 'btn-crimson'
-            }`}
-            onClick={() => actions.setCyberAttack(!cs.cyberAttackActive)}
-          >
-            {cs.cyberAttackActive ? (
-              <>
-                <RotateCcw size={14} /> DEACTIVATE CYBER ATTACK
-              </>
-            ) : (
-              <>
-                <Skull size={14} /> TRIGGER CYBER ATTACK (EXPOSE CHATS)
-              </>
-            )}
-          </button>
+          {cs.cyberAttackActive ? (
+            <button
+              type="button"
+              className="btn btn-emerald w-full min-h-[44px] !py-3 font-bold uppercase tracking-wider"
+              onClick={() => actions.setCyberAttack(false)}
+            >
+              <RotateCcw size={14} /> DEACTIVATE CYBER ATTACK
+            </button>
+          ) : (
+            <HoldToConfirmButton
+              holdMs={850}
+              tone="crimson"
+              hint="HOLD TO BREACH"
+              className="btn btn-crimson w-full min-h-[44px] !py-3 font-bold uppercase tracking-wider"
+              onConfirm={() => actions.setCyberAttack(true)}
+            >
+              <Skull size={14} /> TRIGGER CYBER ATTACK (EXPOSE CHATS)
+            </HoldToConfirmButton>
+          )}
         </SwanCard>
       </div>
 
@@ -699,9 +867,19 @@ const SwanTab = memo(function SwanTab() {
             </select>
           </Field>
           <div className="flex items-end">
-            <button className="btn btn-gold w-full !py-2.5" disabled={!title.trim()} onClick={() => { actions.customCrisis({ title: title.trim(), body: body.trim(), severity: sev }); setTitle(''); setBody(''); }}>
+            <AsyncActionButton
+              className="btn btn-gold w-full !py-2.5"
+              disabled={!title.trim()}
+              loadingLabel="BLASTING…"
+              successLabel="✓ BLASTED"
+              onAction={() => {
+                actions.customCrisis({ title: title.trim(), body: body.trim(), severity: sev });
+                setTitle('');
+                setBody('');
+              }}
+            >
               <Megaphone size={13} /> Blast
-            </button>
+            </AsyncActionButton>
           </div>
         </div>
       </SwanCard>
@@ -751,10 +929,6 @@ const MarketMakerTab = memo(function MarketMakerTab() {
     };
   }).sort((a, b) => b.netWorth - a.netWorth);
 
-  const toggleMarket = () => {
-    actions.setMarketStatus(marketStatus === 'OPEN' ? 'CLOSED' : 'OPEN');
-  };
-
   const handleCustomShift = (sym: TickerSymbol, dir: 1 | -1) => {
     const val = parseFloat(customShifts[sym]);
     if (isNaN(val) || val <= 0) return;
@@ -781,16 +955,14 @@ const MarketMakerTab = memo(function MarketMakerTab() {
               When closed, all delegate BUY, SELL, and SHORT requests are immediately blocked across the network.
             </p>
           </div>
-          <button
-            onClick={toggleMarket}
-            className={`btn font-mono text-xs font-bold uppercase tracking-[0.14em] px-6 py-2.5 ${
-              marketStatus === 'OPEN'
-                ? 'btn-crimson'
-                : 'btn-emerald'
-            }`}
-          >
-            {marketStatus === 'OPEN' ? 'Halt Trading Floor' : 'Open Trading Floor'}
-          </button>
+          <TerminalToggle
+            checked={marketStatus === 'OPEN'}
+            onChange={(open) => actions.setMarketStatus(open ? 'OPEN' : 'CLOSED')}
+            tone="emerald"
+            offLabel="CLOSED"
+            onLabel="OPEN"
+            ariaLabel="Toggle NDB Sovereign Exchange Trading Floor"
+          />
         </div>
       </Panel>
 
@@ -879,18 +1051,22 @@ const MarketMakerTab = memo(function MarketMakerTab() {
                     }
                     className="field !py-0.5 !px-2 font-mono text-xs tabular w-16"
                   />
-                  <button
-                    onClick={() => handleCustomShift(sym, -1)}
+                  <AsyncActionButton
+                    onAction={() => handleCustomShift(sym, -1)}
+                    loadingLabel="…"
+                    successLabel="✓"
                     className="btn !px-2 !py-0.5 text-xs text-crimson hover:bg-crimson/15"
                   >
                     Crash
-                  </button>
-                  <button
-                    onClick={() => handleCustomShift(sym, 1)}
+                  </AsyncActionButton>
+                  <AsyncActionButton
+                    onAction={() => handleCustomShift(sym, 1)}
+                    loadingLabel="…"
+                    successLabel="✓"
                     className="btn !px-2 !py-0.5 text-xs text-emerald hover:bg-emerald/15"
                   >
                     Pump
-                  </button>
+                  </AsyncActionButton>
                 </div>
               </div>
             );
@@ -1035,12 +1211,15 @@ const MarketMakerTab = memo(function MarketMakerTab() {
                   >
                     +$2M Bailout
                   </button>
-                  <button
-                    onClick={() => actions.forceBankrupt(c.name)}
+                  <HoldToConfirmButton
+                    holdMs={850}
+                    tone="crimson"
+                    hint="HOLD"
+                    onConfirm={() => actions.forceBankrupt(c.name)}
                     className="btn btn-crimson !py-1 !px-1 text-[10px] uppercase font-bold"
                   >
-                    Force $0 (Bankrupt)
-                  </button>
+                    Force $0
+                  </HoldToConfirmButton>
                 </div>
               </div>
             );
@@ -1085,14 +1264,14 @@ const WiretapTab = memo(function WiretapTab() {
               Activating the Cyber Attack forces a fullscreen breach overlay onto the Main Terminal, live-streaming the latest 10 diplomatic back-channel dispatches to all connected delegates.
             </p>
           </div>
-          <button
-            onClick={() => actions.setCyberAttack(!cs.cyberAttackActive)}
-            className={`btn font-mono text-xs font-bold uppercase tracking-[0.14em] px-6 py-2.5 ${
-              cs.cyberAttackActive ? 'btn-emerald' : 'btn-crimson'
-            }`}
-          >
-            {cs.cyberAttackActive ? 'Deactivate Cyber Breach' : 'Trigger Cyber Attack (Expose Back-Channels)'}
-          </button>
+          <TerminalToggle
+            checked={Boolean(cs.cyberAttackActive)}
+            onChange={(active) => actions.setCyberAttack(active)}
+            tone="crimson"
+            offLabel="SECURE"
+            onLabel="BREACH LIVE"
+            ariaLabel="Toggle Cyber Breach Surveillance Overlay"
+          />
         </div>
       </Panel>
 
@@ -1185,29 +1364,47 @@ const GossipTab = memo(function GossipTab() {
           </div>
         }
         right={
-          <div className="flex items-center gap-1 border border-hairline bg-charcoal p-0.5">
-            <button
-              onClick={() => setFilter('ALL')}
-              className={`px-3 py-1 font-mono text-[10px] uppercase tracking-wider ${
-                filter === 'ALL' ? 'bg-gold text-obsidian font-bold' : 'text-sage hover:text-ivory'
-              }`}
-            >
-              ALL ({allGossips.length})
-            </button>
-            <button
-              onClick={() => setFilter('UNREAD')}
-              className={`flex items-center gap-1.5 px-3 py-1 font-mono text-[10px] uppercase tracking-wider ${
-                filter === 'UNREAD' ? 'bg-gold text-obsidian font-bold' : 'text-sage hover:text-ivory'
-              }`}
-            >
-              <span>UNREAD ONLY</span>
-              {unreadCount > 0 && (
-                <span className="tabular rounded-full bg-crimson px-1.5 py-0.2 text-[9px] font-bold text-ivory">
-                  {unreadCount}
-                </span>
-              )}
-            </button>
-          </div>
+          <LayoutGroup id="chair-gossip-filter">
+            <div className="flex items-center gap-1 border border-hairline bg-charcoal p-0.5">
+              <button
+                type="button"
+                onClick={() => setFilter('ALL')}
+                className={`relative px-3 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors ${
+                  filter === 'ALL' ? 'text-[#D4AF37] font-bold' : 'text-sage hover:text-ivory'
+                }`}
+              >
+                {filter === 'ALL' && (
+                  <motion.span
+                    layoutId="chair-gossip-filter-pill"
+                    transition={TERMINAL_SPRING}
+                    className="pointer-events-none absolute inset-0 border border-[#D4AF37]/50 bg-[#D4AF37]/15"
+                  />
+                )}
+                <span className="relative z-10">ALL ({allGossips.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilter('UNREAD')}
+                className={`relative flex items-center gap-1.5 px-3 py-1 font-mono text-[10px] uppercase tracking-wider transition-colors ${
+                  filter === 'UNREAD' ? 'text-[#D4AF37] font-bold' : 'text-sage hover:text-ivory'
+                }`}
+              >
+                {filter === 'UNREAD' && (
+                  <motion.span
+                    layoutId="chair-gossip-filter-pill"
+                    transition={TERMINAL_SPRING}
+                    className="pointer-events-none absolute inset-0 border border-[#D4AF37]/50 bg-[#D4AF37]/15"
+                  />
+                )}
+                <span className="relative z-10">UNREAD ONLY</span>
+                {unreadCount > 0 && (
+                  <span className="relative z-10 tabular rounded-full bg-crimson px-1.5 py-0.2 text-[9px] font-bold text-ivory">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+            </div>
+          </LayoutGroup>
         }
       >
         <div className="space-y-3">
@@ -1247,28 +1444,27 @@ const GossipTab = memo(function GossipTab() {
                   </p>
                 </div>
 
-                <div className="flex shrink-0 items-center gap-2 pt-2 sm:pt-0">
-                  <button
-                    onClick={() => actions.toggleGossipRead(g.id, !g.readByChair)}
-                    className={`btn !py-1 !px-2.5 text-[11px] flex items-center gap-1.5 ${
-                      g.readByChair
-                        ? 'text-sage hover:text-ivory border-hairline'
-                        : 'btn-gold'
-                    }`}
-                    title={g.readByChair ? 'Mark unread' : 'Mark as read'}
-                  >
-                    <Check size={12} />
-                    <span>{g.readByChair ? 'Mark Unread' : '✓ Mark Read'}</span>
-                  </button>
+                <div className="flex flex-wrap shrink-0 items-center gap-2 pt-2 sm:pt-0">
+                  <TerminalToggle
+                    checked={Boolean(g.readByChair)}
+                    onChange={(next) => actions.toggleGossipRead(g.id, next)}
+                    tone="gold"
+                    offLabel="UNREAD"
+                    onLabel="READ"
+                    ariaLabel={g.readByChair ? 'Mark gossip as unread' : 'Mark gossip as read'}
+                  />
 
-                  <button
-                    onClick={() => actions.deleteGossip(g.id)}
-                    className="btn btn-crimson !py-1 !px-2.5 text-[11px] flex items-center gap-1.5"
-                    title="Delete permanently"
+                  <HoldToConfirmButton
+                    holdMs={850}
+                    tone="crimson"
+                    hint="HOLD"
+                    onConfirm={() => actions.deleteGossip(g.id)}
+                    className="btn btn-crimson min-h-[44px] sm:min-h-[34px] !py-1 !px-2.5 text-[11px] flex items-center gap-1.5"
+                    title="Hold to delete permanently"
                   >
                     <Trash2 size={12} />
                     <span>Delete</span>
-                  </button>
+                  </HoldToConfirmButton>
                 </div>
               </div>
             ))
@@ -1298,23 +1494,44 @@ const DaisTab = memo(function DaisTab() {
               </optgroup>
             </select>
           </Field>
-          <button className="btn btn-gold w-full !py-3 font-mono text-xs uppercase tracking-wider" onClick={() => actions.daisLiquidityFacility(target)}>
+          <AsyncActionButton
+            className="btn btn-gold w-full !py-3 font-mono text-xs uppercase tracking-wider"
+            loadingLabel="DISBURSING…"
+            successLabel="✓ FACILITY GRANTED"
+            onAction={() => actions.daisLiquidityFacility(target)}
+          >
             [EXECUTE: LIQUIDITY FACILITY (+$2.5M)]
-          </button>
-          <button className="btn btn-crimson w-full !py-3 font-mono text-xs uppercase tracking-wider" onClick={() => actions.daisFiatPenalty(target)}>
+          </AsyncActionButton>
+          <AsyncActionButton
+            className="btn btn-crimson w-full !py-3 font-mono text-xs uppercase tracking-wider"
+            loadingLabel="DEDUCTING…"
+            successLabel="✓ PENALTY APPLIED"
+            onAction={() => actions.daisFiatPenalty(target)}
+          >
             [EXECUTE: FIAT PENALTY (-$1.0M)]
-          </button>
+          </AsyncActionButton>
         </div>
       </Panel>
       <Panel title="Saif // Market Operations">
         <div className="space-y-3">
           <p className="text-xs text-sage">Both protocols apply globally and require no target selection.</p>
-          <button className="btn btn-emerald w-full !py-3 font-mono text-xs uppercase tracking-wider" onClick={actions.daisMarginCall}>
+          <HoldToConfirmButton
+            holdMs={850}
+            tone="emerald"
+            hint="HOLD TO SEIZE"
+            className="btn btn-emerald w-full min-h-[44px] !py-3 font-mono text-xs uppercase tracking-wider"
+            onConfirm={actions.daisMarginCall}
+          >
             [EXECUTE: SYSTEMIC MARGIN CALL]
-          </button>
-          <button className="btn btn-crimson w-full !py-3 font-mono text-xs uppercase tracking-wider" onClick={actions.daisSettlementShock}>
+          </HoldToConfirmButton>
+          <AsyncActionButton
+            className="btn btn-crimson w-full !py-3 font-mono text-xs uppercase tracking-wider"
+            loadingLabel="OVERRIDING…"
+            successLabel="✓ SHOCK DEPLOYED"
+            onAction={actions.daisSettlementShock}
+          >
             [EXECUTE: SETTLEMENT SHOCK]
-          </button>
+          </AsyncActionButton>
         </div>
       </Panel>
       {last && (
@@ -1360,19 +1577,63 @@ export default function Admin() {
           <span>LATEST ACTION // {toast}</span>
         </div>
       )}
-      <div role="tablist" className="mb-3 flex gap-px overflow-x-auto border border-hairline bg-hairline">
-        {TABS.map((x) => {
-          const n = badge(x.id);
-          return (
-            <button key={x.id} role="tab" aria-selected={tab === x.id} onClick={() => setTab(x.id)}
-              className={`flex shrink-0 items-center gap-2 px-4 py-3 font-mono text-[11px] uppercase tracking-[0.12em] ${tab === x.id ? (x.id === 'crisis' ? 'bg-crimson text-ivory' : 'bg-gold text-obsidian') : x.id === 'crisis' ? 'bg-charcoal text-crimson' : 'bg-charcoal text-sage hover:text-ivory'}`}>
-              {x.icon}
-              {x.label}
-              {n > 0 && <span className="tabular grid h-4 min-w-4 place-items-center bg-crimson px-1 text-[9px] text-ivory">{n}</span>}
-            </button>
-          );
-        })}
-      </div>
+      <LayoutGroup id="chair-control-subtabs">
+        <div role="tablist" className="mb-3 flex gap-px overflow-x-auto border border-hairline bg-hairline">
+          {TABS.map((x) => {
+            const n = badge(x.id);
+            const active = tab === x.id;
+            const isCrisis = x.id === 'crisis';
+            return (
+              <button
+                key={x.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setTab(x.id)}
+                className={`relative flex min-h-[44px] shrink-0 items-center gap-2 bg-charcoal px-4 py-3 font-mono text-[11px] uppercase tracking-[0.12em] transition-colors ${
+                  active
+                    ? isCrisis
+                      ? 'font-bold text-crimson'
+                      : 'font-bold text-[#D4AF37]'
+                    : isCrisis
+                    ? 'text-crimson/80 hover:text-crimson'
+                    : 'text-sage hover:text-ivory'
+                }`}
+              >
+                {active && (
+                  <>
+                    <motion.span
+                      layoutId="chair-control-subtab-pill"
+                      transition={TERMINAL_SPRING}
+                      className={`pointer-events-none absolute inset-0 border ${
+                        isCrisis
+                          ? 'border-crimson/60 bg-crimson/15'
+                          : 'border-[#D4AF37]/50 bg-[#D4AF37]/15'
+                      }`}
+                    />
+                    <motion.span
+                      layoutId="chair-control-subtab-bar"
+                      transition={TERMINAL_SPRING}
+                      className={`pointer-events-none absolute inset-x-0 bottom-0 h-[2px] ${
+                        isCrisis ? 'bg-crimson' : 'bg-[#D4AF37]'
+                      }`}
+                    />
+                  </>
+                )}
+                <span className="relative z-10 flex items-center gap-2">
+                  {x.icon}
+                  <span>{x.label}</span>
+                  {n > 0 && (
+                    <span className="tabular grid h-4 min-w-4 place-items-center bg-crimson px-1 text-[9px] text-ivory">
+                      {n}
+                    </span>
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </LayoutGroup>
       {tab === 'timer' && <TimerTab />}
       {tab === 'motions' && <MotionsTab />}
       {tab === 'markets' && <MarketsTab />}

@@ -1,6 +1,7 @@
 import { memo, useState, useEffect, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { HelpCircle, X } from 'lucide-react';
+import { POPOVER_TRANSITION } from '../lib/motion';
 
 export type TabKey = 'terminal' | 'floor' | 'exchange' | 'trade' | 'comms' | 'dossiers' | 'dais' | 'gossip';
 
@@ -313,16 +314,16 @@ export const TabHelpButton = memo(function TabHelpButton({ tabKey }: { tabKey: T
               className="absolute inset-0 bg-obsidian/85 backdrop-blur-sm"
             />
 
-            {/* Modal Dialog */}
+            {/* Modal Dialog (Origin-aware from top-right [ ? HELP ] trigger) */}
             <motion.div
               role="dialog"
               aria-modal="true"
               aria-label={data.title}
-              initial={{ opacity: 0, scale: 0.96, y: 8 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.96, y: 8 }}
-              transition={{ duration: 0.18, ease: 'easeOut' }}
-              className="relative w-[94vw] max-w-lg max-h-[85vh] overflow-y-auto flex flex-col border border-gold/50 bg-[#0A0D0C] shadow-[0_0_50px_rgba(212,175,55,0.12)] text-ivory z-10 p-4 sm:p-6"
+              initial={{ opacity: 0, scale: 0.94 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={POPOVER_TRANSITION}
+              className="relative origin-top-right w-[94vw] max-w-lg max-h-[85vh] overflow-y-auto flex flex-col border border-gold/50 bg-[#0A0D0C] shadow-[0_0_50px_rgba(212,175,55,0.12)] text-ivory z-10 p-4 sm:p-6 will-change-transform"
             >
               {/* Corner crosshairs */}
               <span className="xh -left-[4px] -top-[7px]">+</span>

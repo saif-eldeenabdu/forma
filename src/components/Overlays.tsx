@@ -4,6 +4,7 @@ import { AlertOctagon, Gavel, Radio } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { chime } from '../lib/audio';
 import { fmtSecondsLabel } from './ui';
+import { SHARP_TRANSITION } from '../lib/motion';
 import type { Motion } from '../lib/types';
 
 const ALERT_KEY = 'brics-net:dismissed-alert';
@@ -146,10 +147,11 @@ export function ActiveMotionBanner() {
       {m && (
         <motion.div
           key={m.id}
-          initial={{ height: 0, opacity: 0 }}
-          animate={{ height: 'auto', opacity: 1 }}
-          exit={{ height: 0, opacity: 0 }}
-          className="overflow-hidden border-b border-gold bg-gold/10"
+          initial={{ opacity: 0, y: -6 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -6 }}
+          transition={SHARP_TRANSITION}
+          className="border-b border-gold bg-gold/10 will-change-transform"
         >
           <div className="mx-auto flex max-w-[1920px] flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 md:px-5">
             <span className="flex items-center gap-2 font-mono text-[10px] font-bold uppercase tracking-[0.2em] text-gold">

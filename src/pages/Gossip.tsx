@@ -2,20 +2,24 @@ import { useState, type FormEvent } from 'react';
 import { Send, CheckCircle2, ShieldAlert } from 'lucide-react';
 import { useStore } from '../lib/store';
 import { PageHeader, Panel } from '../components/ui';
+import { AsyncActionButton, useActionFeedback } from '../components/interactions';
 import { TabHelpButton } from '../components/TabHelpButton';
 
 export default function Gossip() {
   const { actions } = useStore();
+  const feedback = useActionFeedback();
   const [message, setMessage] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
     const text = message.trim();
-    if (!text) return;
-    actions.submitGossip(text);
-    setMessage('');
-    setSubmitted(true);
+    if (!text || feedback.isBusy) return;
+    void feedback.trigger(() => {
+      actions.submitGossip(text);
+      setMessage('');
+      setSubmitted(true);
+    });
   };
 
   return (
@@ -65,14 +69,17 @@ export default function Gossip() {
               )}
             </div>
 
-            <button
+            <AsyncActionButton
               type="submit"
-              disabled={!message.trim()}
+              status={feedback.status}
+              disabled={!message.trim() && feedback.status === 'idle'}
+              loadingLabel="TRANSMITTING…"
+              successLabel="✓ SENT"
               className="btn btn-gold min-h-[44px] w-full sm:w-auto flex items-center justify-center gap-2 px-6 py-2.5 font-mono text-xs uppercase tracking-widest disabled:opacity-40"
             >
               <Send size={13} />
               <span>SUBMIT GOSSIP</span>
-            </button>
+            </AsyncActionButton>
           </div>
         </form>
       </Panel>

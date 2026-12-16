@@ -1,8 +1,11 @@
 import { useState, type FormEvent } from 'react';
+import { LayoutGroup, motion } from 'framer-motion';
 import { ArrowLeftRight, Ban, Check, Hourglass, Lock, Send, X } from 'lucide-react';
 import { COUNTRY_NAMES, useStore } from '../lib/store';
 import { COUNTRIES, FULL_MEMBERS, PARTNERS } from '../data/countries';
+import { TERMINAL_SPRING } from '../lib/motion';
 import { Field, PageHeader, Panel } from '../components/ui';
+import { AsyncActionButton, HoldToConfirmButton, useActionFeedback } from '../components/interactions';
 import { TabHelpButton } from '../components/TabHelpButton';
 import type { GrainCommodity, GrainSettlement, Trade, TradeKind } from '../lib/types';
 import { GRAIN_TYPES, USD_SURCHARGE_PCT, fmtMT, grainLedgerLine, grainType } from '../data/grain';
@@ -79,6 +82,7 @@ function Side({
 
 function TradeForm({ kind }: { kind: TradeKind }) {
   const { me, actions, bankrupt } = useStore();
+  const feedback = useActionFeedback();
   const units = kind === 'BARTER' ? BARTER_PRESETS : SWAP_UNITS;
   const [to, setTo] = useState('');
   const [offerUnit, setOfferUnit] = useState(units[0].unit);
@@ -97,11 +101,14 @@ function TradeForm({ kind }: { kind: TradeKind }) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!valid || !me || bankrupt) return;
-    actions.submitTrade({ kind, from: me, to, offer, request, note: note.trim() });
-    setNote('');
-    setSent(true);
-    setTimeout(() => setSent(false), 3500);
+    if (!valid || !me || bankrupt || feedback.isBusy) return;
+    const cleanNote = note.trim();
+    void feedback.trigger(() => {
+      actions.submitTrade({ kind, from: me, to, offer, request, note: cleanNote });
+      setNote('');
+      setSent(true);
+      setTimeout(() => setSent(false), 3500);
+    });
   };
 
   return (
@@ -146,9 +153,16 @@ function TradeForm({ kind }: { kind: TradeKind }) {
       <Field label="Terms / note (optional)">
         <input className="field" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Delivery terms, port of exchange, etc." disabled={bankrupt} />
       </Field>
-      <button className="btn btn-gold w-full" disabled={!valid || bankrupt} type="submit">
+      <AsyncActionButton
+        type="submit"
+        status={feedback.status}
+        disabled={(!valid && feedback.status === 'idle') || bankrupt}
+        loadingLabel="TRANSMITTING…"
+        successLabel="✓ PROPOSAL SENT"
+        className="btn btn-gold w-full"
+      >
         <Send size={13} /> {bankrupt ? 'SOVEREIGN DEFAULT (BANKRUPT) // Proposals locked' : `Submit ${kind === 'BARTER' ? 'Barter' : 'Swap'} Proposal`}
-      </button>
+      </AsyncActionButton>
       {sent && (
         <p role="status" className="flex items-center gap-2 border border-emerald/50 bg-emerald/10 px-3 py-2 font-mono text-[11px] uppercase text-emerald">
           <Check size={13} /> Proposal lodged — awaiting {to ? `${to}'s acceptance` : 'counterparty acceptance'}
@@ -191,6 +205,7 @@ function TradeRow({ t }: { t: Trade }) {
 
 function GrainExchange({ locked }: { locked: boolean }) {
   const { state, me, actions, bankrupt } = useStore();
+  const feedback = useActionFeedback();
   const [commodity, setCommodity] = useState<GrainCommodity>('WHEAT');
   const [exporterSel, setExporterSel] = useState('');
   const [qty, setQty] = useState(250000);
@@ -206,10 +221,12 @@ function GrainExchange({ locked }: { locked: boolean }) {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (!valid || !buyer || bankrupt) return;
-    actions.submitGrain({ importer: buyer, exporter, commodity, quantityMT: qty, settlement });
-    setSent(true);
-    setTimeout(() => setSent(false), 3500);
+    if (!valid || !buyer || bankrupt || feedback.isBusy) return;
+    void feedback.trigger(() => {
+      actions.submitGrain({ importer: buyer, exporter, commodity, quantityMT: qty, settlement });
+      setSent(true);
+      setTimeout(() => setSent(false), 3500);
+    });
   };
 
   const holdings = COUNTRY_NAMES.filter((c) => GRAIN_TYPES.some((t) => (state.grainStockpiles[c]?.[t.key] ?? 0) > 0));
@@ -261,30 +278,53 @@ function GrainExchange({ locked }: { locked: boolean }) {
           </Field>
           <fieldset className="space-y-2">
             <legend className="label mb-1">Settlement currency</legend>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup">
-              {(['BRICS_PAY', 'USD'] as GrainSettlement[]).map((s) => (
-                <button
-                  type="button"
-                  key={s}
-                  role="radio"
-                  aria-checked={settlement === s}
-                  onClick={() => setSettlement(s)}
-                  disabled={bankrupt}
-                  className={`min-h-[44px] sm:min-h-0 border px-2 py-2 font-mono text-[11px] uppercase tracking-wider ${settlement === s ? (s === 'USD' ? 'border-crimson bg-crimson/10 text-crimson' : 'border-emerald bg-emerald/10 text-emerald') : 'border-hairline text-sage'}`}
-                >
-                  {s === 'USD' ? 'USD' : 'BRICS Pay / Local'}
-                </button>
-              ))}
-            </div>
+            <LayoutGroup id="grain-settlement-currency">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2" role="radiogroup">
+                {(['BRICS_PAY', 'USD'] as GrainSettlement[]).map((s) => {
+                  const active = settlement === s;
+                  return (
+                    <button
+                      type="button"
+                      key={s}
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => setSettlement(s)}
+                      disabled={bankrupt}
+                      className={`relative min-h-[44px] sm:min-h-0 border border-hairline bg-charcoal px-2 py-2 font-mono text-[11px] uppercase tracking-wider transition-colors ${
+                        active ? (s === 'USD' ? 'text-crimson font-bold' : 'text-emerald font-bold') : 'text-sage hover:text-ivory'
+                      }`}
+                    >
+                      {active && (
+                        <motion.span
+                          layoutId="grain-settlement-pill"
+                          transition={TERMINAL_SPRING}
+                          className={`pointer-events-none absolute inset-0 border ${
+                            s === 'USD' ? 'border-crimson bg-crimson/15' : 'border-emerald bg-emerald/15'
+                          }`}
+                        />
+                      )}
+                      <span className="relative z-10">{s === 'USD' ? 'USD' : 'BRICS Pay / Local'}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </LayoutGroup>
             {settlement === 'USD' ? (
               <p className="tabular text-[11px] text-crimson">High Western Clearing Surcharge (+{USD_SURCHARGE_PCT}%) Applies.</p>
             ) : (
               <p className="tabular text-[11px] text-emerald">0% clearing fee. Chair approval lifts BRICS Pay adoption.</p>
             )}
           </fieldset>
-          <button className="btn btn-gold w-full" type="submit" disabled={!valid || bankrupt}>
+          <AsyncActionButton
+            type="submit"
+            status={feedback.status}
+            disabled={(!valid && feedback.status === 'idle') || bankrupt}
+            loadingLabel="LODGING CONTRACT…"
+            successLabel="✓ REQUEST LODGED"
+            className="btn btn-gold w-full"
+          >
             <Send size={13} /> {bankrupt ? 'SOVEREIGN DEFAULT (BANKRUPT) // Contracts locked' : 'Submit Agri-Commodity Swap Request'}
-          </button>
+          </AsyncActionButton>
           {qty > stock && <p className="tabular text-[11px] text-crimson">Quantity exceeds exporter stockpile.</p>}
           {sent && (
             <p role="status" className="flex items-center gap-2 border border-emerald/50 bg-emerald/10 px-3 py-2 font-mono text-[11px] uppercase text-emerald">
@@ -330,12 +370,15 @@ function EmergencyBailoutForm() {
 
   const valid = !bankrupt && !!me && !!recipient && me !== recipient && amount > 0 && amount <= reserves;
 
-  const handleWire = (e: FormEvent) => {
-    e.preventDefault();
+  const executeWire = () => {
     if (!valid || !me || bankrupt) return;
     actions.wireBailout(me, recipient, amount);
     setSent(true);
     setTimeout(() => setSent(false), 3500);
+  };
+
+  const handleWire = (e: FormEvent) => {
+    e.preventDefault();
   };
 
   return (
@@ -433,13 +476,16 @@ function EmergencyBailoutForm() {
           </div>
         </Field>
 
-        <button
-          className="btn btn-gold w-full"
-          type="submit"
+        <HoldToConfirmButton
+          holdMs={650}
+          tone="gold"
+          hint="HOLD TO WIRE"
+          className="btn btn-gold w-full min-h-[44px]"
           disabled={!valid || bankrupt}
+          onConfirm={executeWire}
         >
           <Send size={13} /> {bankrupt ? 'SOVEREIGN DEFAULT (BANKRUPT) // Treasury empty' : 'Wire Emergency Bailout Funds'}
-        </button>
+        </HoldToConfirmButton>
 
         {sent && (
           <p role="status" className="flex items-center gap-2 border border-emerald/50 bg-emerald/10 px-3 py-2 font-mono text-[11px] uppercase text-emerald">
@@ -505,18 +551,22 @@ export default function Trade() {
                   {t.note && <p className="text-sage text-[11px] italic">Note: "{t.note}"</p>}
                 </div>
                 <div className="mt-3 flex flex-col sm:flex-row gap-2">
-                  <button
+                  <AsyncActionButton
+                    onAction={() => actions.acceptTradeCounterparty(t.id)}
+                    loadingLabel="ACCEPTING…"
+                    successLabel="✓ ACCEPTED"
                     className="btn btn-emerald flex-1 min-h-[44px] !py-1.5 text-xs"
-                    onClick={() => actions.acceptTradeCounterparty(t.id)}
                   >
                     <Check size={13} /> Accept &amp; Send to Chair
-                  </button>
-                  <button
+                  </AsyncActionButton>
+                  <AsyncActionButton
+                    onAction={() => actions.declineTradeCounterparty(t.id)}
+                    loadingLabel="DECLINING…"
+                    successLabel="✓ DECLINED"
                     className="btn btn-crimson min-h-[44px] !py-1.5 text-xs"
-                    onClick={() => actions.declineTradeCounterparty(t.id)}
                   >
                     <X size={13} /> Decline
-                  </button>
+                  </AsyncActionButton>
                 </div>
               </div>
             ))}
